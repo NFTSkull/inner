@@ -34,12 +34,18 @@ export type Question = {
   maxLength?: number;
 };
 
-export type SurveyGift = {
+/**
+ * Regalo por completar la encuesta (ticket con folio). Activo por defecto;
+ * `enabled: false` lo apaga. Los textos opcionales sobrescriben REWARD_COPY.
+ */
+export type SurveyReward = {
   enabled: boolean;
-  title?: string;
+  headline?: string;
   body?: string;
-  href?: string;
-  cta?: string;
+  note?: string;
+  title?: string;
+  legend?: string;
+  fine?: string;
 };
 
 export type SurveySettings = {
@@ -47,7 +53,7 @@ export type SurveySettings = {
   accent?: string;
   highlights?: string[];
   thanks?: { title?: string; paragraphs?: string[]; signoff?: string; signature?: string };
-  gift?: SurveyGift;
+  reward: SurveyReward;
 };
 
 export type Survey = {
@@ -114,17 +120,24 @@ function validQuestion(q: unknown, ids: Set<string>): q is Question {
 }
 
 function parseSettings(value: unknown): SurveySettings {
-  if (!isObject(value)) return {};
+  if (!isObject(value)) return { reward: { enabled: true } };
   const s = value as SurveySettings;
   const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && !!x.trim()) : undefined);
   const str = (v: unknown) => (typeof v === "string" && v.trim() ? v : undefined);
   const thanks = isObject(s.thanks)
     ? { title: str(s.thanks.title), paragraphs: strings(s.thanks.paragraphs), signoff: str(s.thanks.signoff), signature: str(s.thanks.signature) }
     : undefined;
-  const gift = isObject(s.gift) && s.gift.enabled === true
-    ? { enabled: true, title: str(s.gift.title), body: str(s.gift.body), href: str(s.gift.href)?.startsWith("https://") ? s.gift.href : undefined, cta: str(s.gift.cta) }
-    : { enabled: false };
-  return { eyebrow: str(s.eyebrow), accent: str(s.accent), highlights: strings(s.highlights), thanks, gift };
+  const r: Record<string, unknown> = isObject(s.reward) ? s.reward : {};
+  const reward: SurveyReward = {
+    enabled: r.enabled !== false,
+    headline: str(r.headline),
+    body: str(r.body),
+    note: str(r.note),
+    title: str(r.title),
+    legend: str(r.legend),
+    fine: str(r.fine),
+  };
+  return { eyebrow: str(s.eyebrow), accent: str(s.accent), highlights: strings(s.highlights), thanks, reward };
 }
 
 export function parseSurvey(value: unknown): Survey | null {

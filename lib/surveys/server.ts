@@ -18,25 +18,47 @@ export async function getSurvey(token: string) {
   return Array.isArray(rows) ? parseSurvey(rows[0]) : null;
 }
 
-export type SaveResult = "saved" | "duplicate" | "rejected";
+export type SaveResult =
+  /** Guardada (o reintento idempotente del mismo id). reward es null si la base aún no tiene columnas de regalo. */
+  | { status: "saved"; reward: string | null }
+  /** El folio ya pertenece a otra respuesta: el cliente debe generar otro. */
+  | { status: "reward_collision" }
+  | { status: "rejected" };
 
-/**
- * Guarda una respuesta. La base vuelve a validar la estructura
- * (innerflow_validate_survey_response) y rechaza encuestas cerradas.
- * Reintentar con el mismo id es idempotente: el 23505 se trata como éxito.
- */
-export async function saveSurveyResponse(token: string, id: string, answers: Answers): Promise<SaveResult> {
+type PgError = { code?: string; message?: string; details?: string } | null;
+const mentions = (err: PgError, needle: string) => !!err && [err.message, err.details].some(t => t?.includes(needle));
+/** PGRST204: columna desconocida en el cache de PostgREST; 42703: columna inexistente. */
+const missingRewardColumn = (err: PgError) => (err?.code === "PGRST204" || err?.code === "42703") && mentions(err, "reward_code");
+
+async function insertResponse(token: string, body: Record<string, unknown>) {
   const { base, headers } = connection(token);
   const r = await fetch(base + "/innerflow_survey_responses", {
     method: "POST",
     headers: { ...headers, Prefer: "return=minimal" },
     cache: "no-store",
-    body: JSON.stringify({ id, survey_id: token, answers }),
+    body: JSON.stringify(body),
   });
-  if (r.ok) return "saved";
-  const err = await r.json().catch(() => null);
-  if (r.status === 409 && err?.code === "23505") return "duplicate";
+  return { r, err: r.ok ? null : ((await r.json().catch(() => null)) as PgError) };
+}
+
+/**
+ * Guarda una respuesta con su folio de regalo. La base vuelve a validar la
+ * estructura, rechaza encuestas cerradas y garantiza folios únicos.
+ * Reintentar con el mismo id es idempotente (23505 sobre la llave primaria).
+ * Si la migración del regalo aún no está aplicada, guarda sin folio.
+ */
+export async function saveSurveyResponse(token: string, id: string, answers: Answers, rewardCode: string): Promise<SaveResult> {
+  let { r, err } = await insertResponse(token, { id, survey_id: token, answers, reward_code: rewardCode });
+  let reward: string | null = rewardCode;
+  if (!r.ok && missingRewardColumn(err)) {
+    ({ r, err } = await insertResponse(token, { id, survey_id: token, answers }));
+    reward = null;
+  }
+  if (r.ok) return { status: "saved", reward };
+  if (r.status === 409 && err?.code === "23505") {
+    return mentions(err, "reward_code") ? { status: "reward_collision" } : { status: "saved", reward };
+  }
   // 4xx de la base (check/RLS) es un rechazo definitivo; 5xx se propaga.
-  if (r.status >= 400 && r.status < 500) return "rejected";
+  if (r.status >= 400 && r.status < 500) return { status: "rejected" };
   throw new Error("Survey submission failed");
 }

@@ -6,7 +6,10 @@
   "settings": {
     "eyebrow": "Encuesta privada",
     "accent": "Un momento para escucharte.",
-    "highlights": ["A tu propio ritmo", "Respuestas privadas"],
+    "highlights": [
+      "A tu propio ritmo",
+      "Respuestas privadas"
+    ],
     "thanks": {
       "title": "Gracias por ser parte de esto.",
       "paragraphs": [
@@ -18,7 +21,15 @@
       "signoff": "Con cariño,",
       "signature": "Analú."
     },
-    "gift": { "enabled": false }
+    "reward": {
+      "enabled": true,
+      "headline": "Gracias por compartir tu experiencia",
+      "body": "Tu respuesta ya fue recibida. Como agradecimiento, tienes una meditación gratuita de Inner Flow.",
+      "note": "Guarda tu ticket o envíalo por WhatsApp cuando quieras usarlo. Tu folio es único y nos ayudará a identificar tu regalo.",
+      "title": "Meditación gratis",
+      "legend": "Presenta este ticket por WhatsApp para reservar tu regalo",
+      "fine": "Válido por una sola vez"
+    }
   },
   "questions": [
     {
@@ -27,7 +38,12 @@
       "label": "¿A cuántas meditaciones de Inner Flow has asistido?",
       "type": "choice",
       "required": true,
-      "options": ["1", "2–3", "4–6", "7 o más"]
+      "options": [
+        "1",
+        "2–3",
+        "4–6",
+        "7 o más"
+      ]
     },
     {
       "id": "q02",
@@ -127,7 +143,9 @@
         "Otro."
       ],
       "otherOption": "Otro.",
-      "exclusiveOptions": ["No he notado algún cambio en particular."]
+      "exclusiveOptions": [
+        "No he notado algún cambio en particular."
+      ]
     },
     {
       "id": "q08",
@@ -204,7 +222,12 @@
       "label": "¿Qué duración te resulta ideal para una sesión de meditación?",
       "type": "choice",
       "required": true,
-      "options": ["30 minutos.", "45-50 minutos.", "60 minutos.", "Más de 60 minutos."]
+      "options": [
+        "30 minutos.",
+        "45-50 minutos.",
+        "60 minutos.",
+        "Más de 60 minutos."
+      ]
     },
     {
       "id": "q13",
@@ -212,7 +235,12 @@
       "label": "¿Con qué frecuencia te gustaría asistir a meditaciones?",
       "type": "choice",
       "required": true,
-      "options": ["Una vez por semana.", "Dos veces por semana.", "Cada quince días.", "Una vez al mes."]
+      "options": [
+        "Una vez por semana.",
+        "Dos veces por semana.",
+        "Cada quince días.",
+        "Una vez al mes."
+      ]
     },
     {
       "id": "q14",
@@ -220,7 +248,11 @@
       "label": "¿Qué modalidad prefieres?",
       "type": "choice",
       "required": true,
-      "options": ["Presencial.", "En línea.", "Ambas."]
+      "options": [
+        "Presencial.",
+        "En línea.",
+        "Ambas."
+      ]
     },
     {
       "id": "q15",
@@ -228,7 +260,11 @@
       "label": "¿En qué horario te resulta más fácil asistir?",
       "type": "choice",
       "required": true,
-      "options": ["Entre semana por la noche.", "Sábados por la mañana.", "Domingos por la mañana."]
+      "options": [
+        "Entre semana por la noche.",
+        "Sábados por la mañana.",
+        "Domingos por la mañana."
+      ]
     },
     {
       "id": "q16",
