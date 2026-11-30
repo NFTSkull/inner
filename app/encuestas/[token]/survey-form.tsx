@@ -8,7 +8,7 @@ import { AnswerField } from "@/components/surveys/AnswerInputs";
 import { SurveyProgress } from "@/components/surveys/SurveyProgress";
 import { SurveyThanks } from "@/components/surveys/SurveyThanks";
 import { SurveyWelcome } from "@/components/surveys/SurveyWelcome";
-import { computeProgress, pad2 } from "@/lib/surveys/progress";
+import { canAutoAdvance, computeProgress, pad2 } from "@/lib/surveys/progress";
 import { isAnswered, questionError, type AnswerValue, type Answers, type Question, type Survey } from "@/lib/surveys/schema";
 
 type Stage = "welcome" | "question" | "sent";
@@ -64,8 +64,8 @@ function buildPayload(questions: Question[], answers: Answers): Answers {
 
 function hintFor(q: Question) {
   if (q.type === "multi") return "Selecciona todas las que apliquen.";
-  if (q.type === "choice") return "Elige una opción.";
-  if (q.type === "rating") return "Elige la opción que mejor describa tu experiencia.";
+  if (q.type === "choice") return q.otherOption ? "Elige una opción." : "Elige una opción para avanzar.";
+  if (q.type === "rating") return "Elige la opción que mejor describa tu experiencia para avanzar.";
   return q.required ? "Escribe con tus propias palabras." : "Puedes enviar tus respuestas sin contestarla.";
 }
 
@@ -96,6 +96,8 @@ export function SurveyForm({ survey }: { survey: Survey }) {
   const responseId = useRef<string | null>(null);
   const sendingRef = useRef(false);
   const focusOnMount = useRef(false);
+  // Evita que un segundo clic sobre una pregunta saliente salte otro paso.
+  const activeIndex = useRef(0);
 
   useEffect(() => setDraft(readDraft(survey)), [survey]);
 
@@ -109,6 +111,8 @@ export function SurveyForm({ survey }: { survey: Survey }) {
 
   const goTo = useCallback(
     (next: number) => {
+      if (activeIndex.current !== index || sendingRef.current) return;
+      activeIndex.current = next;
       setDirection(next >= index ? 1 : -1);
       setError(null);
       setSubmitError(null);
@@ -123,12 +127,14 @@ export function SurveyForm({ survey }: { survey: Survey }) {
   const start = (resume: boolean) => {
     if (resume && draft) {
       setAnswers(draft.answers);
+      activeIndex.current = draft.index;
       setIndex(draft.index);
       setFurthest(draft.furthest);
       responseId.current = draft.responseId;
     } else {
       clearDraft(survey.id);
       setAnswers({});
+      activeIndex.current = 0;
       setIndex(0);
       setFurthest(0);
       responseId.current = crypto.randomUUID();
@@ -140,6 +146,7 @@ export function SurveyForm({ survey }: { survey: Survey }) {
   };
 
   const setAnswer = (value: AnswerValue | undefined) => {
+    if (activeIndex.current !== index || sendingRef.current) return;
     setAnswers(prev => {
       const next = { ...prev };
       if (value === undefined) delete next[question.id];
@@ -148,6 +155,14 @@ export function SurveyForm({ survey }: { survey: Survey }) {
     });
     if (error) setError(null);
     if (submitError) setSubmitError(null);
+  };
+
+  // Solo una activación explícita con puntero avanza; las flechas del teclado
+  // permiten explorar radios sin cambiar de pantalla inesperadamente.
+  const commitAnswer = (value: AnswerValue) => {
+    if (activeIndex.current !== index || sendingRef.current) return;
+    setAnswer(value);
+    if (canAutoAdvance(question, value, index, last)) goTo(index + 1);
   };
 
   async function submit() {
@@ -188,6 +203,7 @@ export function SurveyForm({ survey }: { survey: Survey }) {
   }
 
   const next = () => {
+    if (activeIndex.current !== index || sendingRef.current) return;
     const err = questionError(question, answers[question.id]);
     if (err) {
       setError(err);
@@ -198,6 +214,7 @@ export function SurveyForm({ survey }: { survey: Survey }) {
   };
 
   const back = () => {
+    if (activeIndex.current !== index || sendingRef.current) return;
     if (index === 0) {
       setStage("welcome");
       setDraft(readDraft(survey));
@@ -261,7 +278,7 @@ export function SurveyForm({ survey }: { survey: Survey }) {
                   initial={{ opacity: 0, y: offset * direction }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -offset * 0.6 * direction }}
-                  transition={{ duration: DURACION.corta, ease: EASE_RESPIRO }}
+                  transition={{ duration: reduce ? 0 : 0.16, ease: EASE_RESPIRO }}
                   aria-labelledby={`${question.id}-label`}
                   className={`mt-6 rounded-[24px_20px_26px_22px] border bg-papel px-5 py-7 shadow-papel transition-colors duration-[400ms] sm:px-9 sm:py-10 ${
                     error ? "border-tierra/35" : "border-tierra/[0.06]"
@@ -292,6 +309,7 @@ export function SurveyForm({ survey }: { survey: Survey }) {
                       question={question}
                       value={answers[question.id]}
                       onChange={setAnswer}
+                      onCommit={commitAnswer}
                       invalid={!!error}
                       errorId={`${question.id}-error`}
                       onSubmitShortcut={next}
@@ -305,8 +323,6 @@ export function SurveyForm({ survey }: { survey: Survey }) {
                   )}
                 </motion.section>
               </AnimatePresence>
-
-              <div className="flex-1" />
 
               <footer className="sticky bottom-0 z-10 -mx-4 mt-6 bg-gradient-to-t from-crema from-70% to-crema/0 px-4 pt-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:-mx-8 sm:px-8">
                 <AnimatePresence initial={false}>

@@ -1,4 +1,4 @@
-import { isAnswered, type Answers, type Question } from "./schema";
+import { isAnswered, questionError, type AnswerValue, type Answers, type Question } from "./schema";
 
 export type StepState = "answered" | "skipped" | "current" | "pending";
 
@@ -6,7 +6,7 @@ export type Progress = {
   /** Posición actual, base 1. */
   position: number;
   total: number;
-  /** Preguntas que quedan, incluida la actual. */
+  /** Preguntas aún no resueltas, no depende de la posición. */
   remaining: number;
   answered: number;
   /** Opcionales que la persona ya dejó atrás sin contestar. */
@@ -52,7 +52,7 @@ export function computeProgress(questions: Question[], answers: Answers, index: 
   return {
     position: current + 1,
     total,
-    remaining: total - current,
+    remaining: total - resolved,
     answered,
     skipped,
     requiredPending,
@@ -66,6 +66,14 @@ export function computeProgress(questions: Question[], answers: Answers, index: 
 export const pad2 = (n: number) => String(n).padStart(2, "0");
 
 export function remainingCopy(p: Progress) {
-  if (p.remaining === 1) return "Esta es la última pregunta.";
-  return `Te faltan ${p.remaining} preguntas, incluida esta.`;
+  if (p.remaining === 0) return p.position === p.total ? "Esta es la última pregunta." : "Ya completaste las preguntas pendientes.";
+  if (p.remaining === 1) return "Te falta 1 pregunta.";
+  return `Te faltan ${p.remaining} preguntas.`;
+}
+
+/** Nunca avanza por sí sola una selección múltiple, texto, Otro o el envío final. */
+export function canAutoAdvance(q: Question, value: AnswerValue, index: number, last: number): boolean {
+  if (index >= last || q.otherOption || questionError(q, value)) return false;
+  if (q.type === "choice") return typeof value === "string" && !!q.options?.includes(value);
+  return q.type === "rating" && typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 5;
 }

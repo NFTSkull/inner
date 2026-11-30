@@ -147,12 +147,31 @@ describe("validateAnswers", () => {
   });
 });
 
+describe("avance automático", () => {
+  it("avanza solo con selección única o escala válida, nunca desde el último paso", () => {
+    const qs = survey.questions;
+    assert.equal(P.canAutoAdvance(qs[0], "2–3", 0, 17), true);
+    assert.equal(P.canAutoAdvance(qs[3], 5, 3, 17), true);
+    assert.equal(P.canAutoAdvance(qs[3], 9, 3, 17), false);
+    assert.equal(P.canAutoAdvance(qs[1], { selected: [qs[1].options[0]] }, 1, 17), false);
+    assert.equal(P.canAutoAdvance(qs[5], "Comentario", 5, 17), false);
+    assert.equal(P.canAutoAdvance(qs[0], "1", 17, 17), false);
+    assert.equal(P.canAutoAdvance({...qs[0],otherOption:"1"}, {selected:"1",other:"Texto"}, 0,17),false);
+  });
+  it("al volver a una pregunta respondida el contador no aumenta", () => {
+    const p = P.computeProgress(survey.questions, {q01:"2–3"}, 0);
+    assert.equal(p.answered,1);
+    assert.equal(p.remaining,17);
+    assert.equal(P.remainingCopy(p),"Te faltan 17 preguntas.");
+  });
+});
+
 describe("progreso", () => {
-  it("posición y restantes derivan del índice", () => {
+  it("posición deriva del índice y restantes de las respuestas reales", () => {
     const p = P.computeProgress(survey.questions, {}, 3);
     assert.equal(p.position, 4);
-    assert.equal(p.remaining, 15);
-    assert.equal(P.remainingCopy(p), "Te faltan 15 preguntas, incluida esta.");
+    assert.equal(p.remaining, 18);
+    assert.equal(P.remainingCopy(p), "Te faltan 18 preguntas.");
     assert.equal(p.chapterIndex, 0);
   });
   it("la barra mide respuestas, no pantallas", () => {

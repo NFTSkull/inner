@@ -9,6 +9,8 @@ type FieldProps = {
   question: Question;
   value: AnswerValue | undefined;
   onChange: (value: AnswerValue | undefined) => void;
+  /** Activación explícita con puntero, incluso de una opción ya marcada. */
+  onCommit?: (value: AnswerValue) => void;
   /** id del párrafo de error, para aria-describedby. */
   errorId?: string;
   invalid?: boolean;
@@ -26,6 +28,7 @@ function OptionRow({
   label,
   checked,
   onToggle,
+  onCommit,
   note,
   describedBy,
 }: {
@@ -34,6 +37,7 @@ function OptionRow({
   label: string;
   checked: boolean;
   onToggle: () => void;
+  onCommit?: () => void;
   note?: string;
   describedBy?: string;
 }) {
@@ -53,6 +57,7 @@ function OptionRow({
         name={name}
         checked={checked}
         onChange={onToggle}
+        onClick={e => { if (e.detail > 0) onCommit?.(); }}
         aria-describedby={describedBy}
         className="peer sr-only"
       />
@@ -186,7 +191,7 @@ function Counter({ value, max }: { value: number; max: number }) {
 /* Selección única                                                     */
 /* ------------------------------------------------------------------ */
 
-export function ChoiceField({ question: q, value, onChange, invalid, errorId }: FieldProps) {
+export function ChoiceField({ question: q, value, onChange, onCommit, invalid, errorId }: FieldProps) {
   const options = q.options ?? [];
   const selected = typeof value === "string" ? value : (value as ChoiceAnswer | undefined)?.selected;
   const other = typeof value === "object" ? (value as ChoiceAnswer).other ?? "" : "";
@@ -200,7 +205,7 @@ export function ChoiceField({ question: q, value, onChange, invalid, errorId }: 
     <div role="radiogroup" aria-labelledby={`${q.id}-label`} aria-invalid={invalid || undefined} aria-describedby={invalid ? errorId : undefined}>
       <OptionGrid count={options.length}>
         {options.map(o => (
-          <OptionRow key={o} type="radio" name={q.id} label={o} checked={selected === o} onToggle={() => pick(o)} />
+          <OptionRow key={o} type="radio" name={q.id} label={o} checked={selected === o} onToggle={() => pick(o)} onCommit={q.otherOption ? undefined : () => onCommit?.(o)} />
         ))}
       </OptionGrid>
       {q.otherOption && (
@@ -282,7 +287,7 @@ function OptionGrid({ count, children }: { count: number; children: ReactNode })
 /* Escala 1–5 con descripción por punto                                 */
 /* ------------------------------------------------------------------ */
 
-export function ScaleField({ question: q, value, onChange, invalid, errorId }: FieldProps) {
+export function ScaleField({ question: q, value, onChange, onCommit, invalid, errorId }: FieldProps) {
   const reduce = useReducedMotion();
   const labels = q.scaleLabels ?? ["Muy bajo", "Bajo", "Medio", "Alto", "Muy alto"];
   return (
@@ -300,7 +305,7 @@ export function ScaleField({ question: q, value, onChange, invalid, errorId }: F
                 checked ? "border-bosque bg-bosque text-papel" : "border-tierra/15 bg-papel text-tinta hover:border-tierra/35 hover:bg-crema/45"
               }`}
             >
-              <input type="radio" name={q.id} checked={checked} onChange={() => onChange(n)} className="sr-only" />
+              <input type="radio" name={q.id} checked={checked} onChange={() => onChange(n)} onClick={e => { if (e.detail > 0) onCommit?.(n); }} className="sr-only" />
               <span
                 aria-hidden
                 className={`grid h-11 w-11 shrink-0 place-items-center rounded-full border-[1.5px] text-xl numero-tabular transition-colors duration-[400ms] motion-reduce:transition-none ${
