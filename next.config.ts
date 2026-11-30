@@ -5,6 +5,13 @@ const nextConfig: NextConfig = {
   images: {
     formats: ["image/avif", "image/webp"],
   },
+  async headers() {
+    return ["/encuestas/:path*", "/api/encuestas/:path*"].map(source=>({source,headers:[
+      {key:"X-Robots-Tag",value:"noindex, nofollow, noarchive"},
+      {key:"Referrer-Policy",value:"no-referrer"},
+      {key:"Cache-Control",value:"private, no-store"},
+    ]}));
+  },
   async redirects() {
     return REDIRECTS_LEGACY.map(({ source, destination }) => ({
       source,
