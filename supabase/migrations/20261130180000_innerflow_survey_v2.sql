@@ -180,7 +180,7 @@ begin
       create or replace function public.innerflow_validate_survey_response()
       returns trigger
       language plpgsql
-      security definer
+      security invoker
       set search_path = ''
       as $body$
       declare
@@ -227,7 +227,7 @@ begin
       returns boolean
       language sql
       stable
-      security definer
+      security invoker
       set search_path = ''
       as $body$
         select coalesce((
@@ -243,7 +243,16 @@ begin
 end;
 $migration$;
 
--- Las funciones de validación no se exponen como RPC.
+-- El helper puro solo valida los JSON que recibe; no consulta datos.
+-- El trigger conserva SECURITY INVOKER y, por tanto, las políticas RLS originales.
 revoke all on function public.innerflow_validate_answers(jsonb, jsonb) from public, anon, authenticated;
+grant execute on function public.innerflow_validate_answers(jsonb, jsonb) to anon, authenticated;
+-- Alinear límites de la base existente con LIMITS del esquema v2.
+alter table public.innerflow_survey_responses drop constraint if exists innerflow_survey_responses_answers_check;
+alter table public.innerflow_survey_responses add constraint innerflow_survey_responses_answers_check
+  check (jsonb_typeof(answers) = 'object' and octet_length(answers::text) <= 64000);
+alter table public.innerflow_surveys drop constraint if exists innerflow_surveys_questions_check;
+alter table public.innerflow_surveys add constraint innerflow_surveys_questions_check
+  check (jsonb_typeof(questions) = 'array' and jsonb_array_length(questions) <= 60);
 
 commit;
