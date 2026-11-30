@@ -238,7 +238,7 @@ export function SurveyForm({ survey }: { survey: Survey }) {
       <AnimatePresence mode="wait" initial={false}>
         {stage === "welcome" && (
           <motion.div key="welcome" exit={{ opacity: 0, y: -offset }} transition={{ duration: DURACION.corta, ease: EASE_RESPIRO }} className="relative">
-            <SurveyWelcome survey={survey} hasDraft={!!draft} onStart={() => start(!!draft)} onRestart={() => start(false)} />
+            <SurveyWelcome survey={survey} hasDraft={!!draft} onStart={() => start(!!draft)} />
           </motion.div>
         )}
 

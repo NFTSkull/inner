@@ -17,12 +17,10 @@ export function SurveyWelcome({
   survey,
   hasDraft,
   onStart,
-  onRestart,
 }: {
   survey: Survey;
   hasDraft: boolean;
   onStart: () => void;
-  onRestart: () => void;
 }) {
   const reduce = useReducedMotion();
   const { lead, accent } = splitTitle(survey.title);
@@ -68,7 +66,7 @@ export function SurveyWelcome({
 
         {/* En desktop, la acción vive junto al título. */}
         <motion.div {...enter(0.36)} className="mt-9 hidden lg:block">
-          <StartActions hasDraft={hasDraft} onStart={onStart} onRestart={onRestart} />
+          <StartActions hasDraft={hasDraft} onStart={onStart} />
         </motion.div>
       </div>
 
@@ -88,23 +86,18 @@ export function SurveyWelcome({
       </motion.section>
 
       <motion.div {...enter(0.3)} className="lg:hidden">
-        <StartActions hasDraft={hasDraft} onStart={onStart} onRestart={onRestart} />
+        <StartActions hasDraft={hasDraft} onStart={onStart} />
       </motion.div>
     </div>
   );
 }
 
-function StartActions({ hasDraft, onStart, onRestart }: { hasDraft: boolean; onStart: () => void; onRestart: () => void }) {
+function StartActions({ hasDraft, onStart }: { hasDraft: boolean; onStart: () => void }) {
   return (
     <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
       <button type="button" onClick={onStart} className="pildora min-h-14 px-9 text-[1.0625rem]">
         {hasDraft ? "Continuar donde lo dejé →" : "Comenzar →"}
       </button>
-      {hasDraft && (
-        <button type="button" onClick={onRestart} className="enlace-plumon self-center px-2 py-2 text-[0.95rem] text-tinta-suave">
-          Empezar de nuevo
-        </button>
-      )}
     </div>
   );
 }
