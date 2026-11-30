@@ -47,21 +47,7 @@ export function SurveyWelcome({
         <motion.h1 {...enter(0.14)} className="mt-3 text-[clamp(2.6rem,9vw,4.6rem)] leading-[1.02] font-light tracking-[-0.035em] text-tinta">
           {lead}{" "}
           {accent && (
-            <span className="relative inline-block whitespace-nowrap">
-              <span className="firma-trazo text-tierra">{accent}</span>
-              <svg aria-hidden viewBox="0 0 200 20" preserveAspectRatio="none" className="absolute -bottom-2 left-0 h-3 w-full overflow-visible text-salvia-doc">
-                <motion.path
-                  d="M3 13 C 40 6, 80 16, 120 10 C 150 6, 175 12, 197 8"
-                  stroke="currentColor"
-                  strokeWidth={4}
-                  strokeLinecap="round"
-                  fill="none"
-                  initial={{ pathLength: reduce ? 1 : 0 }}
-                  animate={{ pathLength: 1 }}
-                  transition={{ duration: DURACION.velo, ease: EASE_RESPIRO, delay: reduce ? 0 : 0.5 }}
-                />
-              </svg>
-            </span>
+            <span className="firma-trazo inline-block whitespace-nowrap text-tierra">{accent}</span>
           )}
         </motion.h1>
 
