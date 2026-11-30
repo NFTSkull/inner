@@ -7,3 +7,5 @@ Respuestas: acceder por Supabase Table Editor con una cuenta autorizada del proy
 No editar questions tras recibir respuestas; crear otra encuesta.
 Variables de entorno server-side: INNERFLOW_SURVEY_SUPABASE_URL y INNERFLOW_SURVEY_SUPABASE_PUBLISHABLE_KEY.
 No incluir información sensible innecesaria, ni rastreo publicitario en rutas de encuesta.
+
+Panel: /encuestas/admin. Usa Supabase Auth (correo y contraseña, sin registro público) y una lista explícita de UUID en public.innerflow_survey_admins. No hay administradores iniciales. Autorizar únicamente al usuario confirmado por el propietario; no reutilizar cuentas de Caja Noble sin confirmación. Sesión HTTP-only de hasta 30 minutos, RLS en cada consulta. El panel muestra 50 respuestas por página. Los administradores de la infraestructura Supabase conservan acceso privilegiado.
