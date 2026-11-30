@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { IsotipoTrazo } from "@/components/ui/IsotipoTrazo";
 
 /**
@@ -14,8 +15,14 @@ const LLAVE = "innerflow-preloader";
 
 export function Preloader() {
   const [estado, setEstado] = useState<Estado>("pendiente");
+  /* Las encuestas privadas tienen su propia entrada: sin preloader. */
+  const privada = usePathname()?.startsWith("/encuestas") ?? false;
 
   useEffect(() => {
+    if (privada) {
+      setEstado("fuera");
+      return;
+    }
     if (sessionStorage.getItem(LLAVE)) {
       setEstado("fuera");
       return;
@@ -40,9 +47,9 @@ export function Preloader() {
       clearTimeout(salir);
       clearTimeout(quitar);
     };
-  }, []);
+  }, [privada]);
 
-  if (estado === "fuera") return null;
+  if (estado === "fuera" || privada) return null;
 
   return (
     <div

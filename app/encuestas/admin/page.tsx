@@ -1,38 +1,394 @@
 import type { Metadata } from "next";
-import { adminData } from "@/lib/surveys/admin";
-import { validToken } from "@/lib/surveys/schema";
-import type { Question } from "@/lib/surveys/schema";
+import Image from "next/image";
+import { adminData, type AdminSurvey, type ResponseRow } from "@/lib/surveys/admin";
+import { questionStats, type OptionCount, type QuestionStats, type TextEntry } from "@/lib/surveys/analytics";
+import { answerToText, otherText, selectedOptions, validToken } from "@/lib/surveys/schema";
+import { pad2 } from "@/lib/surveys/progress";
+import { CopyLink } from "@/components/surveys/CopyLink";
 
-export const dynamic="force-dynamic";
-export const metadata:Metadata={title:"Administración de encuestas · Inner Flow",robots:{index:false,follow:false,nocache:true},referrer:"no-referrer"};
-const field="w-full rounded-xl border border-tierra/25 bg-papel px-4 py-3 font-normal text-tinta";
-const button="inline-flex min-h-12 items-center justify-center rounded-full bg-tierra px-6 py-3 font-normal text-papel hover:bg-tinta";
-const date=(value:string)=>new Intl.DateTimeFormat("es-MX",{timeZone:"America/Monterrey",dateStyle:"medium",timeStyle:"short"}).format(new Date(value));
+export const dynamic = "force-dynamic";
+export const metadata: Metadata = {
+  title: "Administración de encuestas · Inner Flow",
+  robots: { index: false, follow: false, nocache: true, noarchive: true },
+  referrer: "no-referrer",
+};
 
-export default async function AdminPage({searchParams}:{searchParams:Promise<{error?:string;survey?:string;page?:string}>}) {
-  const query=await searchParams;
-  const selectedId=typeof query.survey==="string"&&validToken(query.survey)?query.survey:undefined;
-  const page=Math.min(10000,Math.max(0,Math.floor(Number(query.page)||0)));
+const SITE = "https://www.innerflow.com.mx";
+const PER_PAGE = 25;
+const VIEWS = [
+  { id: "resumen", label: "Resumen" },
+  { id: "preguntas", label: "Resultados por pregunta" },
+  { id: "respuestas", label: "Respuestas individuales" },
+] as const;
+type View = (typeof VIEWS)[number]["id"];
+
+const field = "w-full rounded-[10px] border border-tierra/25 bg-papel px-4 py-3 font-normal text-tinta focus:border-bosque";
+const date = (value: string) =>
+  new Intl.DateTimeFormat("es-MX", { timeZone: "America/Monterrey", dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+const TYPE_LABEL = { choice: "Selección única", multi: "Selección múltiple", rating: "Escala 1–5", text: "Respuesta abierta", textarea: "Respuesta abierta" } as const;
+
+type Query = { error?: string; survey?: string; page?: string; view?: string; r?: string };
+
+export default async function AdminPage({ searchParams }: { searchParams: Promise<Query> }) {
+  const query = await searchParams;
+  const surveyId = typeof query.survey === "string" && validToken(query.survey) ? query.survey : undefined;
+  const view: View = VIEWS.some(v => v.id === query.view) ? (query.view as View) : "resumen";
+  const page = Math.min(10000, Math.max(0, Math.floor(Number(query.page) || 0)));
+  const focus = typeof query.r === "string" && validToken(query.r) ? query.r : undefined;
+
   let data: Awaited<ReturnType<typeof adminData>> | undefined;
-  let unavailable=false;
-  try { data=await adminData(selectedId,page); } catch {unavailable=true;}
-  return <main className="min-h-svh bg-crema px-5 py-10 sm:px-8 sm:py-14">
-    <div className="mx-auto max-w-5xl">
-      <header className="mb-8 flex flex-wrap items-center justify-between gap-3"><span className="font-display text-3xl text-tierra">Inner Flow</span><span className="text-etiqueta uppercase text-bosque">Área privada</span></header>
-      {unavailable?<section className="rounded-[26px] bg-papel p-8"><h1 className="text-2xl font-normal">No pudimos cargar el panel.</h1><p className="mt-3">Intenta de nuevo más tarde.</p></section>:!data?<section className="mx-auto max-w-md overflow-hidden rounded-[26px] bg-papel shadow-papel">
-        <div className="h-2 bg-salvia-doc"/><div className="p-7 sm:p-10"><p className="text-etiqueta uppercase text-bosque">Solo administración</p><h1 className="mt-3 text-3xl font-normal tracking-tight">Tus encuestas</h1><p className="mt-3 text-tinta-suave">Inicia sesión con la cuenta autorizada para consultar las respuestas.</p>
+  let unavailable = false;
+  try {
+    data = await adminData(surveyId);
+  } catch {
+    unavailable = true;
+  }
+
+  return (
+    <main className="min-h-svh bg-crema px-4 py-8 text-tinta sm:px-8 sm:py-12">
+      <div className="mx-auto max-w-[68rem]">
+        <header className="mb-10 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <Image src="/inner.png" alt="Inner Flow" width={64} height={64} className="logo-tinta h-12 w-auto" sizes="48px" priority />
+            <span className="text-etiqueta uppercase text-bosque">Área privada · Encuestas</span>
+          </div>
+          {data && (
+            <form action="/encuestas/admin/logout" method="post">
+              <button className="min-h-11 rounded-full border-[1.5px] border-tierra/30 px-5 font-normal text-tierra hover:border-tierra">Cerrar sesión</button>
+            </form>
+          )}
+        </header>
+
+        {unavailable ? (
+          <section className="rounded-[24px_20px_26px_22px] bg-papel p-8 shadow-papel">
+            <h1 className="text-2xl font-normal">No pudimos cargar el panel.</h1>
+            <p className="mt-3 text-tinta-suave">Intenta de nuevo más tarde.</p>
+          </section>
+        ) : !data ? (
+          <Login error={!!query.error} />
+        ) : !data.selected ? (
+          <p className="rounded-[24px_20px_26px_22px] bg-papel p-8 shadow-papel">No hay encuestas configuradas.</p>
+        ) : (
+          <Dashboard surveys={data.surveys} survey={data.selected} responses={data.responses} view={view} page={page} focus={focus} />
+        )}
+      </div>
+    </main>
+  );
+}
+
+function Login({ error }: { error: boolean }) {
+  return (
+    <section className="mx-auto max-w-md overflow-hidden rounded-[24px_20px_26px_22px] bg-papel shadow-papel">
+      <div className="h-1.5 bg-salvia-doc" />
+      <div className="p-7 sm:p-10">
+        <p className="text-etiqueta uppercase text-bosque">Solo administración</p>
+        <h1 className="mt-3 text-3xl font-normal tracking-tight">Tus encuestas</h1>
+        <p className="mt-3 text-tinta-suave">Inicia sesión con la cuenta autorizada para consultar las respuestas.</p>
         <form action="/encuestas/admin/login" method="post" className="mt-7 space-y-5">
-          <div><label htmlFor="email" className="mb-2 block font-normal">Correo electrónico</label><input id="email" name="email" type="email" autoComplete="username" required maxLength={254} className={field}/></div>
-          <div><label htmlFor="password" className="mb-2 block font-normal">Contraseña</label><input id="password" name="password" type="password" autoComplete="current-password" required maxLength={1024} className={field}/></div>
-          {query.error&&<p role="alert" className="text-sm font-normal text-red-800">No pudimos iniciar sesión. Revisa tus datos y permisos.</p>}
-          <button className={button+" w-full"}>Entrar al panel →</button>
-        </form></div></section>:<>
-        <div className="flex flex-wrap items-center justify-between gap-4"><h1 className="text-4xl font-normal tracking-tight">Respuestas</h1><form action="/encuestas/admin/logout" method="post"><button className="rounded-full border border-tierra/30 px-5 py-2.5 font-normal">Cerrar sesión</button></form></div>
-        <div className="mt-6 flex flex-wrap gap-2">{data.surveys.map(s=><a key={s.id} href={"/encuestas/admin?survey="+s.id} className={"rounded-full border px-4 py-2 font-normal "+(s.id===data.selected?.id?"border-bosque bg-bosque text-papel":"border-tierra/25 bg-papel")}>{s.title}</a>)}</div>
-        {data.selected?<><section className="mt-7 rounded-[24px] bg-papel p-6 shadow-papel sm:p-8"><div className="flex flex-wrap items-start justify-between gap-5"><div><p className="text-etiqueta uppercase text-bosque">{data.selected.active?"Encuesta abierta":"Borrador / cerrada"}</p><h2 className="mt-2 text-2xl font-normal">{data.selected.title}</h2><p className="mt-3 text-tinta-suave">{data.selected.questions.length} preguntas</p></div><div><p className="text-5xl font-normal text-bosque">{data.count}</p><p className="mt-1 text-sm">Respuestas recibidas</p></div></div>{data.selected.active&&<div className="mt-6 border-t border-tierra/15 pt-4"><p className="text-sm font-normal">Enlace para compartir</p><a href={"/encuestas/"+data.selected.id} className="mt-2 block break-all underline underline-offset-4" target="_blank" rel="noreferrer">https://www.innerflow.com.mx/encuestas/{data.selected.id}</a></div>}</section>
-        <section aria-label="Respuestas individuales" className="mt-6 space-y-3">{data.responses.length===0?<p className="rounded-[24px] bg-papel p-8 text-tinta-suave">Todavía no hay respuestas en esta página.</p>:data.responses.map((r,i)=><details key={r.id} className="rounded-[20px] border border-tierra/10 bg-papel p-5 sm:p-6"><summary className="cursor-pointer font-normal">Respuesta {Math.max(1,data.count-page*50-i)} · {date(r.submitted_at)}</summary><dl className="mt-5 space-y-4">{data.selected?.questions.map((q:Question)=><div key={q.id}><dt className="font-normal">{q.label}</dt><dd className="mt-1 whitespace-pre-wrap break-words text-tinta-suave">{r.answers[q.id]===undefined?"Sin respuesta":String(r.answers[q.id])}</dd></div>)}</dl></details>)}</section>
-        <div className="mt-6 flex justify-between gap-4">{page>0?<a className="underline" href={"/encuestas/admin?survey="+data.selected.id+"&page="+(page-1)}>← Anterior</a>:<span/>}{(page+1)*50<data.count&&<a className="underline" href={"/encuestas/admin?survey="+data.selected.id+"&page="+(page+1)}>Siguiente →</a>}</div></>:<p className="mt-8">No hay encuestas configuradas.</p>}
-      </>}
+          <div>
+            <label htmlFor="email" className="mb-2 block font-normal">Correo electrónico</label>
+            <input id="email" name="email" type="email" autoComplete="username" required maxLength={254} className={field} />
+          </div>
+          <div>
+            <label htmlFor="password" className="mb-2 block font-normal">Contraseña</label>
+            <input id="password" name="password" type="password" autoComplete="current-password" required maxLength={1024} className={field} />
+          </div>
+          {error && <p role="alert" className="text-sm font-normal text-tierra">No pudimos iniciar sesión. Revisa tus datos y permisos.</p>}
+          <button className="pildora min-h-12 w-full px-6">Entrar al panel →</button>
+        </form>
+      </div>
+    </section>
+  );
+}
+
+function href(survey: string, params: Record<string, string | number | undefined>) {
+  const qs = new URLSearchParams({ survey });
+  for (const [k, v] of Object.entries(params)) if (v !== undefined) qs.set(k, String(v));
+  return "/encuestas/admin?" + qs;
+}
+
+function Dashboard({
+  surveys,
+  survey,
+  responses,
+  view,
+  page,
+  focus,
+}: {
+  surveys: AdminSurvey[];
+  survey: AdminSurvey;
+  responses: ResponseRow[];
+  view: View;
+  page: number;
+  focus?: string;
+}) {
+  const stats = survey.questions.map(q => questionStats(q, responses));
+  return (
+    <>
+      {surveys.length > 1 && (
+        <nav aria-label="Encuestas" className="mb-6 flex flex-wrap gap-2">
+          {surveys.map(s => (
+            <a
+              key={s.id}
+              href={href(s.id, { view })}
+              aria-current={s.id === survey.id ? "page" : undefined}
+              className={`rounded-full border px-4 py-2 text-sm font-normal ${s.id === survey.id ? "border-bosque bg-bosque text-papel" : "border-tierra/20 bg-papel hover:border-tierra/50"}`}
+            >
+              {s.title || "Sin título"} {!s.active && <span className="opacity-70">· cerrada</span>}
+            </a>
+          ))}
+        </nav>
+      )}
+
+      <section className="flex flex-wrap items-end justify-between gap-6 border-b border-tierra/15 pb-7">
+        <div>
+          <p className="flex items-center gap-2 text-etiqueta uppercase">
+            <span aria-hidden className={`h-2 w-2 rounded-full ${survey.active ? "bg-salvia-doc" : "bg-arena-hondo"}`} />
+            <span className={survey.active ? "text-bosque" : "text-tinta-suave"}>{survey.active ? "Abierta" : "Cerrada"}</span>
+          </p>
+          <h1 className="mt-2 text-[clamp(2rem,5vw,3rem)] leading-tight font-light tracking-[-0.03em]">{survey.title}</h1>
+        </div>
+        <a href={`/encuestas/admin/export?survey=${survey.id}`} className="min-h-11 rounded-full border-[1.5px] border-bosque px-5 py-2.5 font-normal text-bosque hover:bg-bosque hover:text-papel" download>
+          Exportar CSV ↓
+        </a>
+      </section>
+
+      <nav aria-label="Vistas del panel" className="mt-6 flex gap-1 overflow-x-auto rounded-full border border-tierra/10 bg-papel/70 p-1 sm:inline-flex">
+        {VIEWS.map(v => (
+          <a
+            key={v.id}
+            href={href(survey.id, { view: v.id })}
+            aria-current={v.id === view ? "page" : undefined}
+            className={`shrink-0 rounded-full px-4 py-2 text-[0.95rem] whitespace-nowrap ${v.id === view ? "bg-tierra font-normal text-papel" : "text-tinta hover:bg-crema"}`}
+          >
+            {v.label}
+          </a>
+        ))}
+      </nav>
+
+      <div className="mt-8">
+        {view === "resumen" && <Summary survey={survey} responses={responses} stats={stats} />}
+        {view === "preguntas" && <Results stats={stats} survey={survey} />}
+        {view === "respuestas" && <Individual survey={survey} responses={responses} page={page} focus={focus} />}
+      </div>
+    </>
+  );
+}
+
+function Summary({ survey, responses, stats }: { survey: AdminSurvey; responses: ResponseRow[]; stats: QuestionStats[] }) {
+  const rating = stats.find((s): s is Extract<QuestionStats, { kind: "rating" }> => s.kind === "rating");
+  const link = `${SITE}/encuestas/${survey.id}`;
+  return (
+    <div className="space-y-6">
+      <dl className="grid gap-px overflow-hidden rounded-[24px_20px_26px_22px] bg-tierra/10 shadow-papel sm:grid-cols-2 lg:grid-cols-4">
+        <Stat label="Respuestas recibidas" value={String(responses.length)} />
+        <Stat label="Última respuesta" value={responses[0] ? date(responses[0].submitted_at) : "—"} small />
+        <Stat label="Preguntas" value={String(survey.questions.length)} />
+        <Stat label={rating ? "Satisfacción promedio" : "Estado"} value={rating ? (rating.average?.toFixed(2) ?? "—") : survey.active ? "Abierta" : "Cerrada"} suffix={rating?.average != null ? "/ 5" : undefined} />
+      </dl>
+
+      <section className="rounded-[24px_20px_26px_22px] bg-papel p-6 shadow-papel sm:p-8">
+        <h2 className="text-etiqueta uppercase text-bosque">Enlace privado para compartir</h2>
+        <p className="mt-2 mb-4 text-sm text-tinta-suave">
+          {survey.active
+            ? "Quien tenga este enlace puede contestar. No es una autenticación individual: puede reenviarse."
+            : "La encuesta está cerrada: el enlace mostrará “no disponible” hasta activarla."}
+        </p>
+        <CopyLink url={link} />
+      </section>
+
+      {rating && (
+        <section className="rounded-[24px_20px_26px_22px] bg-papel p-6 shadow-papel sm:p-8">
+          <h2 className="text-etiqueta uppercase text-bosque">Experiencia general</h2>
+          <p className="mt-2 text-lg">{rating.question.label}</p>
+          <RatingBlock stats={rating} />
+        </section>
+      )}
+
+      {survey.questions.length === 0 && (
+        <p className="rounded-[24px_20px_26px_22px] bg-papel p-6 text-tinta-suave shadow-papel">Esta encuesta aún no tiene preguntas configuradas.</p>
+      )}
     </div>
-  </main>;
+  );
+}
+
+function Stat({ label, value, suffix, small }: { label: string; value: string; suffix?: string; small?: boolean }) {
+  return (
+    <div className="bg-papel px-6 py-6">
+      <dt className="text-sm text-tinta-suave">{label}</dt>
+      <dd className={`mt-2 numero-tabular text-bosque ${small ? "text-xl" : "text-[2.6rem] leading-none"}`}>
+        {value}
+        {suffix && <span className="ml-1 text-base text-tinta-suave">{suffix}</span>}
+      </dd>
+    </div>
+  );
+}
+
+function Bars({ counts, tone }: { counts: OptionCount[]; tone: "salvia" | "bosque" }) {
+  return (
+    <ul className="mt-5 space-y-3.5">
+      {counts.map(c => (
+        <li key={c.option}>
+          <div className="flex items-baseline justify-between gap-4 text-[0.98rem]">
+            <span className="min-w-0">{c.option}</span>
+            <span className="shrink-0 numero-tabular text-tinta-suave">
+              <span className="font-normal text-tinta">{c.count}</span> · {c.pct}%
+            </span>
+          </div>
+          <div className="mt-1.5 h-2 rounded-full bg-arena/55" aria-hidden>
+            <div className={`h-full rounded-full ${tone === "salvia" ? "bg-salvia-doc" : "bg-bosque"}`} style={{ width: `${Math.min(100, c.pct)}%` }} />
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function RatingBlock({ stats }: { stats: Extract<QuestionStats, { kind: "rating" }> }) {
+  return (
+    <div className="mt-5 grid gap-8 md:grid-cols-[12rem_1fr]">
+      <div>
+        <p className="numero-tabular text-[3.5rem] leading-none text-bosque">{stats.average?.toFixed(2) ?? "—"}</p>
+        <p className="mt-2 text-sm text-tinta-suave">promedio de 1 a 5 · {stats.base} {stats.base === 1 ? "respuesta válida" : "respuestas válidas"}</p>
+      </div>
+      <Bars counts={stats.distribution} tone="salvia" />
+    </div>
+  );
+}
+
+function Entries({ entries, survey, title }: { entries: TextEntry[]; survey: AdminSurvey; title?: string }) {
+  if (!entries.length) return <p className="mt-4 text-tinta-suave">Sin respuestas todavía.</p>;
+  return (
+    <div className="mt-4">
+      {title && <p className="mb-2 text-sm font-normal">{title}</p>}
+      <ul className="divide-y divide-tierra/10 border-y border-tierra/10">
+        {entries.map(e => (
+          <li key={e.responseId + e.text.slice(0, 8)} className="py-4">
+            {e.text.length > 280 ? (
+              <details className="group">
+                <summary className="cursor-pointer list-none whitespace-pre-wrap break-words">
+                  <span className="group-open:hidden">{e.text.slice(0, 280)}… <span className="text-sm text-bosque underline underline-offset-4">Leer completo</span></span>
+                  <span className="hidden group-open:inline">{e.text}</span>
+                </summary>
+              </details>
+            ) : (
+              <p className="whitespace-pre-wrap break-words">{e.text}</p>
+            )}
+            <p className="mt-2 text-xs text-tinta-suave">
+              {date(e.at)} ·{" "}
+              <a className="underline underline-offset-4 hover:text-bosque" href={href(survey.id, { view: "respuestas", r: e.responseId }) + `#r-${e.responseId}`}>
+                Ver participante
+              </a>
+            </p>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Results({ stats, survey }: { stats: QuestionStats[]; survey: AdminSurvey }) {
+  if (!stats.length) return <p className="text-tinta-suave">Esta encuesta aún no tiene preguntas configuradas.</p>;
+  let chapter: string | undefined;
+  return (
+    <div className="space-y-5">
+      {stats.map((s, i) => {
+        const q = s.question;
+        const newChapter = q.chapter && q.chapter !== chapter;
+        chapter = q.chapter ?? chapter;
+        return (
+          <div key={q.id}>
+            {newChapter && <h2 className="mt-10 mb-4 text-etiqueta uppercase text-bosque first:mt-0">{q.chapter}</h2>}
+            <section id={q.id} className="rounded-[24px_20px_26px_22px] bg-papel p-6 shadow-papel sm:p-8">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-tinta-suave">
+                <span className="numero-tabular font-normal text-bosque">{pad2(i + 1)}</span>
+                <span>{TYPE_LABEL[q.type]}</span>
+                {!q.required && <span>· Opcional</span>}
+                <span>· {s.base} {s.base === 1 ? "persona respondió" : "personas respondieron"}</span>
+              </div>
+              <h3 className="mt-2 text-[1.3rem] leading-snug font-normal">{q.label}</h3>
+
+              {(s.kind === "choice" || s.kind === "multi") && (
+                <>
+                  {s.kind === "multi" && <p className="mt-2 text-sm text-tinta-suave">Porcentaje de quienes respondieron que eligió cada opción. Los porcentajes pueden sumar más de 100%.</p>}
+                  <Bars counts={s.counts} tone={s.kind === "multi" ? "bosque" : "salvia"} />
+                  {q.otherOption && (
+                    <details className="mt-5 rounded-[12px] bg-crema/40 px-4 py-3">
+                      <summary className="cursor-pointer font-normal">Textos de “Otro” ({s.others.length})</summary>
+                      <Entries entries={s.others} survey={survey} />
+                    </details>
+                  )}
+                </>
+              )}
+              {s.kind === "rating" && <RatingBlock stats={s} />}
+              {s.kind === "text" && <Entries entries={s.entries} survey={survey} />}
+            </section>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function Individual({ survey, responses, page, focus }: { survey: AdminSurvey; responses: ResponseRow[]; page: number; focus?: string }) {
+  // Si se llegó desde “Ver participante”, abrir la página que contiene esa respuesta.
+  const focusIndex = focus ? responses.findIndex(r => r.id === focus) : -1;
+  const current = focusIndex >= 0 ? Math.floor(focusIndex / PER_PAGE) : page;
+  const slice = responses.slice(current * PER_PAGE, (current + 1) * PER_PAGE);
+  const pages = Math.max(1, Math.ceil(responses.length / PER_PAGE));
+  if (!responses.length) return <p className="rounded-[24px_20px_26px_22px] bg-papel p-8 text-tinta-suave shadow-papel">Todavía no hay respuestas.</p>;
+  return (
+    <div>
+      <p className="mb-4 text-sm text-tinta-suave numero-tabular">
+        {responses.length} respuestas · página {current + 1} de {pages}
+      </p>
+      <ul className="space-y-3">
+        {slice.map((r, i) => {
+          const n = responses.length - (current * PER_PAGE + i);
+          return (
+            <li key={r.id} id={`r-${r.id}`} className="scroll-mt-6">
+              <details open={r.id === focus} className="group rounded-[20px_18px_22px_18px] border border-tierra/10 bg-papel p-5 shadow-papel sm:p-6">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-4">
+                  <span className="font-normal">Participante {pad2(n)}</span>
+                  <span className="text-sm text-tinta-suave">{date(r.submitted_at)} <span aria-hidden className="ml-2 inline-block transition-transform group-open:rotate-90">›</span></span>
+                </summary>
+                <dl className="mt-5 grid gap-5 border-t border-tierra/10 pt-5">
+                  {survey.questions.map((q, qi) => {
+                    const v = r.answers?.[q.id];
+                    const other = otherText(v);
+                    return (
+                      <div key={q.id} className="grid gap-1 sm:grid-cols-[2.5rem_1fr]">
+                        <span className="numero-tabular text-sm text-bosque">{pad2(qi + 1)}</span>
+                        <div>
+                          <dt className="text-[0.95rem] text-tinta-suave">{q.label}</dt>
+                          <dd className="mt-1 whitespace-pre-wrap break-words">
+                            {v === undefined ? (
+                              <span className="text-tinta-suave/70">Sin respuesta</span>
+                            ) : q.type === "multi" || (q.type === "choice" && typeof v === "object") ? (
+                              <>
+                                {selectedOptions(v).join(" · ")}
+                                {other && <span className="mt-1 block rounded-[8px] bg-crema/50 px-3 py-1.5 text-[0.95rem]">Otro: {other}</span>}
+                              </>
+                            ) : (
+                              answerToText(q, v)
+                            )}
+                          </dd>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </dl>
+              </details>
+            </li>
+          );
+        })}
+      </ul>
+      {pages > 1 && (
+        <nav aria-label="Paginación" className="mt-6 flex justify-between gap-4">
+          {current > 0 ? <a className="underline underline-offset-4" href={href(survey.id, { view: "respuestas", page: current - 1 })}>← Anteriores</a> : <span />}
+          {current + 1 < pages && <a className="underline underline-offset-4" href={href(survey.id, { view: "respuestas", page: current + 1 })}>Siguientes →</a>}
+        </nav>
+      )}
+    </div>
+  );
 }

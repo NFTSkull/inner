@@ -9,7 +9,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "node --test scripts/test-proxima.mjs scripts/test-calendario.mjs scripts/test-rutas.mjs scripts/test-contenido.mjs"
+    "test": "node --test scripts/test-proxima.mjs scripts/test-calendario.mjs scripts/test-rutas.mjs scripts/test-contenido.mjs scripts/test-encuestas.mjs"
   },
   "dependencies": {
     "lenis": "^1.3.26",

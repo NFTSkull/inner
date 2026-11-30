@@ -1,67 +1,393 @@
 "use client";
-import { useState, useRef, type FormEvent } from "react";
-import type { Survey, Answers } from "@/lib/surveys/schema";
 
-const control = "w-full rounded-xl border border-tierra/25 bg-papel px-4 py-3 text-base font-normal text-tinta focus:border-bosque";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DURACION, EASE_RESPIRO } from "@/lib/breath";
+import { IsotipoTrazo } from "@/components/ui/IsotipoTrazo";
+import { AnswerField } from "@/components/surveys/AnswerInputs";
+import { SurveyProgress } from "@/components/surveys/SurveyProgress";
+import { SurveyThanks } from "@/components/surveys/SurveyThanks";
+import { SurveyWelcome } from "@/components/surveys/SurveyWelcome";
+import { computeProgress, pad2 } from "@/lib/surveys/progress";
+import { isAnswered, questionError, type AnswerValue, type Answers, type Question, type Survey } from "@/lib/surveys/schema";
 
-export function SurveyForm({survey}:{survey:Survey}) {
-  const [answers,setAnswers]=useState<Answers>({});
-  const [busy,setBusy]=useState(false);
-  const [sent,setSent]=useState(false);
-  const [error,setError]=useState("");
-  const responseId=useRef<string | null>(null);
-  const complete=survey.questions.filter(q=>answers[q.id]!==undefined && String(answers[q.id]).trim()).length;
-  const progress=Math.round(100*complete/survey.questions.length);
-  const set=(id:string,value:string|number)=>setAnswers(prev=>({...prev,[id]:value}));
-  async function submit(e:FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if(busy) return;
-    setBusy(true);setError("");
-    try {
-      responseId.current ??= crypto.randomUUID();
-      const r=await fetch("/api/encuestas/"+survey.id,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:responseId.current,answers})});
-      if(!r.ok) throw new Error();
-      setSent(true);
-      window.scrollTo({top:0,behavior:"instant"});
-    } catch {setError("No pudimos enviar tus respuestas. Revisa tu conexión y vuelve a intentarlo.");}
-    finally {setBusy(false);}
+type Stage = "welcome" | "question" | "sent";
+
+/**
+ * Borrador solo en sessionStorage: sobrevive a una recarga o a volver
+ * desde WhatsApp, pero muere con la pestaña. Nunca en localStorage:
+ * las respuestas hablan de bienestar emocional.
+ */
+type Draft = { v: 1; qids: string; answers: Answers; index: number; furthest: number; responseId: string };
+const draftKey = (id: string) => "innerflow-encuesta:" + id;
+
+function readDraft(survey: Survey): Draft | null {
+  try {
+    const raw = sessionStorage.getItem(draftKey(survey.id));
+    if (!raw) return null;
+    const d = JSON.parse(raw) as Draft;
+    if (d?.v !== 1 || d.qids !== survey.questions.map(q => q.id).join(",") || typeof d.answers !== "object") return null;
+    const answers: Answers = {};
+    for (const q of survey.questions) if (d.answers[q.id] !== undefined) answers[q.id] = d.answers[q.id];
+    const max = survey.questions.length - 1;
+    const clamp = (n: unknown) => (typeof n === "number" && Number.isInteger(n) ? Math.min(Math.max(n, 0), max) : 0);
+    return { ...d, answers, index: clamp(d.index), furthest: clamp(d.furthest) };
+  } catch {
+    return null;
   }
-  return <main className="min-h-svh bg-crema px-5 py-10 sm:px-8 sm:py-16">
-    <div className="mx-auto max-w-[43rem]">
-      <header className="mb-8 flex items-center justify-between gap-3">
-        <span className="font-display text-[2rem] leading-none text-tierra">Inner Flow</span>
-        <span className="text-xs uppercase tracking-[.13em] text-tinta-suave">Encuesta privada</span>
-      </header>
-      <section className="overflow-hidden rounded-[26px] border border-tierra/10 bg-papel shadow-papel">
-        <div className="h-2 bg-salvia-doc" />
-        {sent ? <div role="status" className="px-7 py-16 text-center sm:p-14">
-          <span aria-hidden className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-lima text-3xl text-bosque">✓</span>
-          <h1 className="mt-7 font-display text-[clamp(2.2rem,7vw,3.5rem)] leading-tight text-tierra">¡Gracias por compartir!</h1>
-          <p className="mx-auto mt-4 max-w-sm text-cuerpo-l text-tinta-suave">Tus respuestas se han guardado. Gracias por ser parte de Inner Flow.</p>
-        </div> : <>
-          <div className="border-b border-tierra/10 px-6 pb-7 pt-8 sm:px-10 sm:pt-10">
-            <p className="text-etiqueta uppercase text-bosque">Tu voz importa</p>
-            <h1 className="mt-3 text-[clamp(2rem,5vw,3rem)] font-normal leading-tight tracking-[-.03em] text-tinta">{survey.title}</h1>
-            {survey.description && <p className="mt-4 whitespace-pre-line text-cuerpo-l text-tinta-suave">{survey.description}</p>}
-            <div className="mt-6 flex justify-between text-sm text-tinta-suave"><span>{complete} de {survey.questions.length} respondidas</span><span>{progress}%</span></div>
-            <div role="progressbar" aria-label="Preguntas respondidas" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} className="mt-2 h-1.5 overflow-hidden rounded-full bg-arena"><div style={{width:progress+"%"}} className="h-full rounded-full bg-salvia-doc transition-[width] duration-300 motion-reduce:transition-none" /></div>
-          </div>
-          <form onSubmit={submit} className="px-6 pb-9 sm:px-10 sm:pb-12">
-            {survey.questions.map((q,i)=><fieldset key={q.id} className="border-b border-tierra/10 py-7">
-              <legend className="sr-only">{q.label}</legend>
-              <label htmlFor={q.type==="text"||q.type==="textarea"?q.id:undefined} className="mb-4 block text-[1.125rem] font-normal leading-snug text-tinta"><span className="mr-2 text-sm text-tinta-suave">{String(i+1).padStart(2,"0")}.</span>{q.label}{q.required?<span aria-hidden className="ml-1 text-tierra">*</span>:<span className="ml-2 text-sm font-light text-tinta-suave">(opcional)</span>}</label>
-              {q.type==="text" && <input id={q.id} className={control} value={String(answers[q.id]??"")} onChange={e=>set(q.id,e.target.value)} required={q.required} maxLength={2000} />}
-              {q.type==="textarea" && <textarea id={q.id} className={control+" min-h-28 resize-y"} value={String(answers[q.id]??"")} onChange={e=>set(q.id,e.target.value)} required={q.required} maxLength={2000} />}
-              {q.type==="choice" && <div className="grid gap-2">{q.options?.map(o=><label key={o} className={"flex cursor-pointer items-center gap-3 rounded-xl border p-3.5 font-normal transition-colors motion-reduce:transition-none "+(answers[q.id]===o?"border-bosque bg-lima/40":"border-tierra/20 hover:bg-crema/50")}><input type="radio" name={q.id} checked={answers[q.id]===o} onChange={()=>set(q.id,o)} required={q.required} className="accent-bosque"/>{o}</label>)}</div>}
-              {q.type==="rating" && <><div className="grid grid-cols-5 gap-2">{[1,2,3,4,5].map(n=><label key={n} className={"relative grid min-h-12 cursor-pointer place-items-center rounded-xl border text-xl font-normal has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-bosque "+(answers[q.id]===n?"border-bosque bg-bosque text-papel":"border-tierra/25 hover:bg-lima/30")}><input className="sr-only" type="radio" name={q.id} value={n} checked={answers[q.id]===n} onChange={()=>set(q.id,n)} required={q.required} /><span>{n}</span></label>)}</div><div className="mt-2 flex justify-between text-xs text-tinta-suave"><span>Muy bajo</span><span>Muy alto</span></div></>}
-            </fieldset>)}
-            <p className="mt-6 text-sm leading-relaxed text-tinta-suave">Las respuestas no se publican. Se guardan para que el equipo autorizado de Inner Flow pueda revisarlas. No incluyas información sensible innecesaria.</p>
-            {error&&<p role="alert" className="mt-4 font-normal text-red-800">{error}</p>}
-            <button type="submit" disabled={busy} className="mt-6 min-h-14 w-full rounded-full bg-tierra px-6 py-3 text-base font-normal text-papel transition-colors hover:bg-tinta disabled:opacity-60 motion-reduce:transition-none">{busy?"Enviando…":"Enviar mis respuestas →"}</button>
-          </form>
-        </>}
-      </section>
-      <p className="mt-7 text-center text-sm text-tinta-suave">Un espacio para escuchar y seguir creciendo.</p>
+}
+
+const writeDraft = (id: string, d: Draft) => {
+  try {
+    sessionStorage.setItem(draftKey(id), JSON.stringify(d));
+  } catch {}
+};
+const clearDraft = (id: string) => {
+  try {
+    sessionStorage.removeItem(draftKey(id));
+  } catch {}
+};
+
+/** Solo se envía lo contestado; el texto de “Otro” viaja únicamente si Otro sigue elegido. */
+function buildPayload(questions: Question[], answers: Answers): Answers {
+  const out: Answers = {};
+  for (const q of questions) {
+    const v = answers[q.id];
+    if (!isAnswered(q, v)) continue;
+    if (typeof v === "object" && v !== null && "selected" in v) {
+      const keepOther = !!q.otherOption && (Array.isArray(v.selected) ? v.selected.includes(q.otherOption) : v.selected === q.otherOption);
+      out[q.id] = keepOther ? { ...v } : Array.isArray(v.selected) ? { selected: v.selected } : { selected: v.selected };
+    } else out[q.id] = v;
+  }
+  return out;
+}
+
+function hintFor(q: Question) {
+  if (q.type === "multi") return "Selecciona todas las que apliquen.";
+  if (q.type === "choice") return "Elige una opción.";
+  if (q.type === "rating") return "Elige la opción que mejor describa tu experiencia.";
+  return q.required ? "Escribe con tus propias palabras." : "Puedes enviar tus respuestas sin contestarla.";
+}
+
+const SUBMIT_ERRORS: Record<number, string> = {
+  400: "Algo en tus respuestas no pudo validarse. Revisa las preguntas y vuelve a intentarlo.",
+  404: "Esta encuesta ya no está recibiendo respuestas. Gracias por tu interés.",
+  413: "Tus respuestas son demasiado largas. Intenta resumir alguna y vuelve a enviar.",
+  422: "No pudimos guardar tus respuestas tal como están. Revisa las preguntas y vuelve a intentarlo.",
+  429: "Recibimos varios intentos seguidos. Espera unos minutos y vuelve a intentarlo; tus respuestas siguen aquí.",
+};
+const NETWORK_ERROR = "No pudimos enviar tus respuestas. Revisa tu conexión y vuelve a intentarlo; tus respuestas siguen aquí.";
+
+export function SurveyForm({ survey }: { survey: Survey }) {
+  const reduce = useReducedMotion();
+  const questions = survey.questions;
+  const last = questions.length - 1;
+
+  const [stage, setStage] = useState<Stage>("welcome");
+  const [answers, setAnswers] = useState<Answers>({});
+  const [index, setIndex] = useState(0);
+  const [furthest, setFurthest] = useState(0);
+  const [direction, setDirection] = useState(1);
+  const [error, setError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+
+  const responseId = useRef<string | null>(null);
+  const sendingRef = useRef(false);
+  const focusOnMount = useRef(false);
+
+  useEffect(() => setDraft(readDraft(survey)), [survey]);
+
+  useEffect(() => {
+    if (stage !== "question" || !responseId.current) return;
+    writeDraft(survey.id, { v: 1, qids: questions.map(q => q.id).join(","), answers, index, furthest, responseId: responseId.current });
+  }, [stage, answers, index, furthest, survey.id, questions]);
+
+  const progress = useMemo(() => computeProgress(questions, answers, index), [questions, answers, index]);
+  const question = questions[index];
+
+  const goTo = useCallback(
+    (next: number) => {
+      setDirection(next >= index ? 1 : -1);
+      setError(null);
+      setSubmitError(null);
+      focusOnMount.current = true;
+      setIndex(next);
+      setFurthest(f => Math.max(f, next));
+      window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+    },
+    [index],
+  );
+
+  const start = (resume: boolean) => {
+    if (resume && draft) {
+      setAnswers(draft.answers);
+      setIndex(draft.index);
+      setFurthest(draft.furthest);
+      responseId.current = draft.responseId;
+    } else {
+      clearDraft(survey.id);
+      setAnswers({});
+      setIndex(0);
+      setFurthest(0);
+      responseId.current = crypto.randomUUID();
+    }
+    setDraft(null);
+    focusOnMount.current = true;
+    setStage("question");
+    window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+  };
+
+  const setAnswer = (value: AnswerValue | undefined) => {
+    setAnswers(prev => {
+      const next = { ...prev };
+      if (value === undefined) delete next[question.id];
+      else next[question.id] = value;
+      return next;
+    });
+    if (error) setError(null);
+    if (submitError) setSubmitError(null);
+  };
+
+  async function submit() {
+    if (sendingRef.current) return;
+    const firstInvalid = questions.findIndex(q => questionError(q, answers[q.id]));
+    if (firstInvalid !== -1) {
+      if (firstInvalid !== index) goTo(firstInvalid);
+      setError(questionError(questions[firstInvalid], answers[questions[firstInvalid].id]));
+      return;
+    }
+    sendingRef.current = true;
+    setSending(true);
+    setSubmitError(null);
+    responseId.current ??= crypto.randomUUID();
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20_000);
+    try {
+      const r = await fetch("/api/encuestas/" + survey.id, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: responseId.current, answers: buildPayload(questions, answers) }),
+        signal: controller.signal,
+      });
+      if (!r.ok) {
+        setSubmitError(SUBMIT_ERRORS[r.status] ?? NETWORK_ERROR);
+        return;
+      }
+      clearDraft(survey.id);
+      setStage("sent");
+      window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+    } catch {
+      setSubmitError(NETWORK_ERROR);
+    } finally {
+      clearTimeout(timeout);
+      sendingRef.current = false;
+      setSending(false);
+    }
+  }
+
+  const next = () => {
+    const err = questionError(question, answers[question.id]);
+    if (err) {
+      setError(err);
+      return;
+    }
+    if (index === last) void submit();
+    else goTo(index + 1);
+  };
+
+  const back = () => {
+    if (index === 0) {
+      setStage("welcome");
+      setDraft(readDraft(survey));
+      return;
+    }
+    goTo(index - 1);
+  };
+
+  const headingRef = useCallback((node: HTMLHeadingElement | null) => {
+    if (node && focusOnMount.current) {
+      focusOnMount.current = false;
+      node.focus({ preventScroll: true });
+    }
+  }, []);
+
+  const offset = reduce ? 0 : 12;
+
+  return (
+    <main className="relative min-h-svh overflow-x-clip bg-crema text-tinta">
+      <ChapterBackdrop chapter={stage === "question" ? progress.chapterIndex : stage === "sent" ? 99 : -1} />
+      <AnimatePresence mode="wait" initial={false}>
+        {stage === "welcome" && (
+          <motion.div key="welcome" exit={{ opacity: 0, y: -offset }} transition={{ duration: DURACION.corta, ease: EASE_RESPIRO }} className="relative">
+            <SurveyWelcome survey={survey} hasDraft={!!draft} onStart={() => start(!!draft)} onRestart={() => start(false)} />
+          </motion.div>
+        )}
+
+        {stage === "sent" && (
+          <motion.div key="sent" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: DURACION.larga, ease: EASE_RESPIRO }} className="relative" role="status">
+            <SurveyThanks settings={survey.settings} />
+          </motion.div>
+        )}
+
+        {stage === "question" && (
+          <motion.div
+            key="questions"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: DURACION.corta, ease: EASE_RESPIRO }}
+            className="relative mx-auto flex min-h-svh w-full max-w-[48rem] flex-col px-4 pt-5 sm:px-8 sm:pt-8"
+          >
+            <header className="mb-6 flex items-center gap-3">
+              <IsotipoTrazo className="h-8 w-8 shrink-0 text-tierra" titulo="Inner Flow" />
+              <p className="truncate text-sm text-tinta-suave">{survey.title}</p>
+            </header>
+
+            <SurveyProgress progress={progress} furthest={furthest} onJump={goTo} />
+
+            <form
+              noValidate
+              onSubmit={e => {
+                e.preventDefault();
+                next();
+              }}
+              className="flex flex-1 flex-col"
+            >
+              <AnimatePresence mode="wait" initial={false} custom={direction}>
+                <motion.section
+                  key={question.id}
+                  initial={{ opacity: 0, y: offset * direction }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -offset * 0.6 * direction }}
+                  transition={{ duration: DURACION.corta, ease: EASE_RESPIRO }}
+                  aria-labelledby={`${question.id}-label`}
+                  className={`mt-6 rounded-[24px_20px_26px_22px] border bg-papel px-5 py-7 shadow-papel transition-colors duration-[400ms] sm:px-9 sm:py-10 ${
+                    error ? "border-tierra/35" : "border-tierra/[0.06]"
+                  }`}
+                >
+                  {question.chapter && (
+                    <p className="text-etiqueta uppercase text-bosque">
+                      <span className="numero-tabular">{pad2(progress.chapterIndex + 1)}</span>
+                      <span aria-hidden className="mx-2 inline-block h-px w-5 translate-y-[-0.25em] bg-bosque/50" />
+                      {question.chapter}
+                    </p>
+                  )}
+                  <h2
+                    ref={headingRef}
+                    tabIndex={-1}
+                    id={`${question.id}-label`}
+                    className="mt-4 text-[clamp(1.45rem,4.6vw,2.05rem)] leading-[1.22] font-normal tracking-[-0.02em] text-tinta outline-none"
+                  >
+                    {question.label}
+                  </h2>
+                  <p id={`${question.id}-hint`} className="mt-3 flex items-center gap-2 text-[0.95rem] text-tinta-suave">
+                    {!question.required && <span className="rounded-full bg-cielo/35 px-2.5 py-0.5 text-xs uppercase tracking-[0.12em] text-bosque">Opcional</span>}
+                    {hintFor(question)}
+                  </p>
+
+                  <div className="mt-7">
+                    <AnswerField
+                      question={question}
+                      value={answers[question.id]}
+                      onChange={setAnswer}
+                      invalid={!!error}
+                      errorId={`${question.id}-error`}
+                      onSubmitShortcut={next}
+                    />
+                  </div>
+                  {index === last && (
+                    <p className="mt-7 flex items-start gap-2.5 border-t border-tierra/10 pt-5 text-sm leading-relaxed text-tinta-suave">
+                      <span aria-hidden className="mt-[0.5em] h-1.5 w-1.5 shrink-0 rounded-full bg-salvia-doc" />
+                      Tus respuestas se guardan de forma privada. Solo el equipo autorizado de Inner Flow puede leerlas.
+                    </p>
+                  )}
+                </motion.section>
+              </AnimatePresence>
+
+              <div className="flex-1" />
+
+              <footer className="sticky bottom-0 z-10 -mx-4 mt-6 bg-gradient-to-t from-crema from-70% to-crema/0 px-4 pt-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:-mx-8 sm:px-8">
+                <AnimatePresence initial={false}>
+                  {(error || submitError) && (
+                    <motion.p
+                      key={error ?? submitError}
+                      id={`${question.id}-error`}
+                      tabIndex={-1}
+                      role="alert"
+                      initial={{ opacity: 0, y: reduce ? 0 : 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: DURACION.corta, ease: EASE_RESPIRO }}
+                      className="mb-3 flex items-start gap-2.5 rounded-[14px_12px_16px_12px] bg-papel/90 px-4 py-3 text-[0.98rem] font-normal text-tierra shadow-papel outline-none"
+                    >
+                      <span aria-hidden className="mt-[0.45em] h-2 w-2 shrink-0 rounded-full bg-tierra" />
+                      {error ?? submitError}
+                    </motion.p>
+                  )}
+                </AnimatePresence>
+
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={back}
+                    disabled={sending}
+                    className="min-h-14 rounded-full border-[1.5px] border-tierra/30 px-5 text-[1rem] font-normal text-tierra transition-colors duration-[400ms] hover:border-tierra hover:bg-papel disabled:opacity-50 sm:px-7"
+                  >
+                    ← Atrás
+                  </button>
+                  <button type="submit" disabled={sending} aria-busy={sending} className="pildora min-h-14 flex-1 px-6 text-[1.0625rem] disabled:cursor-wait disabled:opacity-80 sm:flex-none sm:px-10 sm:ml-auto">
+                    {sending ? (
+                      <>
+                        <span aria-hidden className="respira h-2.5 w-2.5 rounded-full bg-lima" />
+                        Enviando…
+                      </>
+                    ) : index === last ? (
+                      "Enviar mis respuestas"
+                    ) : (
+                      "Continuar →"
+                    )}
+                  </button>
+                </div>
+              </footer>
+            </form>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </main>
+  );
+}
+
+/**
+ * Atmósfera por capítulo: un lavado de luz en las esquinas superiores,
+ * nunca un cambio de fondo completo. -1 bienvenida, 99 gratitud.
+ */
+const WASHES: Record<number, string> = {
+  [-1]: "radial-gradient(60% 45% at 100% 0%, color-mix(in srgb, var(--color-lima) 55%, transparent), transparent 70%), radial-gradient(50% 40% at 0% 100%, color-mix(in srgb, var(--color-papel) 70%, transparent), transparent 70%)",
+  0: "radial-gradient(55% 35% at 100% 0%, color-mix(in srgb, var(--color-lima) 45%, transparent), transparent 72%)",
+  1: "radial-gradient(55% 35% at 0% 0%, color-mix(in srgb, var(--color-papel) 85%, transparent), transparent 72%), radial-gradient(45% 30% at 100% 0%, color-mix(in srgb, var(--color-lima) 30%, transparent), transparent 70%)",
+  2: "radial-gradient(55% 35% at 100% 0%, color-mix(in srgb, var(--color-cielo) 32%, transparent), transparent 72%)",
+  3: "radial-gradient(60% 38% at 0% 0%, color-mix(in srgb, var(--color-salvia-doc) 18%, transparent), transparent 72%)",
+  4: "radial-gradient(60% 40% at 50% 0%, color-mix(in srgb, var(--color-papel) 90%, transparent), transparent 72%), radial-gradient(40% 30% at 100% 0%, color-mix(in srgb, var(--color-cielo) 22%, transparent), transparent 70%)",
+  99: "radial-gradient(70% 55% at 50% 30%, color-mix(in srgb, var(--color-papel) 95%, transparent), transparent 75%), radial-gradient(50% 40% at 50% 100%, color-mix(in srgb, var(--color-lima) 35%, transparent), transparent 70%)",
+};
+
+function ChapterBackdrop({ chapter }: { chapter: number }) {
+  const wash = WASHES[chapter] ?? WASHES[0];
+  return (
+    <div aria-hidden className="pointer-events-none fixed inset-0">
+      <AnimatePresence initial={false}>
+        <motion.div
+          key={chapter}
+          className="absolute inset-0"
+          style={{ background: wash }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: DURACION.velo, ease: EASE_RESPIRO }}
+        />
+      </AnimatePresence>
     </div>
-  </main>;
+  );
 }
