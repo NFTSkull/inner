@@ -12,8 +12,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const MODULES = ["schema", "progress", "analytics", "csv"];
-let S, P, A, C, def, survey;
+const MODULES = ["schema", "progress", "analytics", "csv", "reward"];
+let S, P, A, C, R, def, survey;
 
 before(async () => {
   const out = mkdtempSync(join(tmpdir(), "innerflow-encuestas-"));
@@ -24,7 +24,7 @@ before(async () => {
       .outputText.replace(/from "\.\/(\w+)"/g, 'from "./$1.mjs"');
     writeFileSync(join(out, m + ".mjs"), js);
   }
-  [S, P, A, C] = await Promise.all(MODULES.map(m => import(pathToFileURL(join(out, m + ".mjs")).href)));
+  [S, P, A, C, R] = await Promise.all(MODULES.map(m => import(pathToFileURL(join(out, m + ".mjs")).href)));
   rmSync(out, { recursive: true, force: true });
   def = JSON.parse(readFileSync(join(root, "lib/surveys/definitions/tu-experiencia-importa.v1.json"), "utf8"));
   survey = S.parseSurvey({ id: "11111111-2222-4333-8444-555555555555", ...def });
@@ -79,8 +79,11 @@ describe("definición Tu experiencia importa", () => {
     assert.deepEqual(survey.questions[6].exclusiveOptions, ["No he notado algún cambio en particular."]);
   });
 
-  it("el regalo permanece desactivado", () => {
-    assert.equal(survey.settings.gift.enabled, false);
+  it("el regalo está activo con el copy del ticket", () => {
+    assert.equal(survey.settings.reward.enabled, true);
+    assert.equal(survey.settings.reward.headline, "Gracias por compartir tu experiencia");
+    assert.equal(survey.settings.reward.title, "Meditación gratis");
+    assert.equal(survey.settings.reward.fine, "Válido por una sola vez");
   });
 });
 
@@ -88,7 +91,7 @@ describe("parseSurvey", () => {
   it("acepta definiciones v1", () => {
     const v1 = S.parseSurvey({ id: "11111111-2222-4333-8444-555555555555", title: "t", description: "", questions: [{ id: "q1", label: "L", type: "rating", required: true }, { id: "q2", label: "C", type: "choice", options: ["a", "b"] }] });
     assert.ok(v1);
-    assert.notEqual(v1.settings.gift?.enabled, true, "sin settings no hay regalo");
+    assert.equal(v1.settings.reward.enabled, true, "sin settings, el regalo usa el copy por defecto");
   });
   it("rechaza otherOption fuera de options y excluyentes en choice", () => {
     const base = { id: "11111111-2222-4333-8444-555555555555", title: "t", description: "" };
@@ -96,9 +99,10 @@ describe("parseSurvey", () => {
     assert.equal(S.parseSurvey({ ...base, questions: [{ id: "a", label: "L", type: "choice", options: ["x", "y"], exclusiveOptions: ["x"] }] }), null);
     assert.equal(S.parseSurvey({ ...base, questions: [{ id: "__proto__", label: "L", type: "text" }] }), null);
   });
-  it("solo acepta enlaces https para el regalo", () => {
-    const s = S.parseSurvey({ id: "11111111-2222-4333-8444-555555555555", title: "t", description: "", questions: [{ id: "a", label: "L", type: "text" }], settings: { gift: { enabled: true, href: "javascript:alert(1)" } } });
-    assert.equal(s.settings.gift.href, undefined);
+  it("el regalo solo se apaga con enabled: false explícito", () => {
+    const base = { id: "11111111-2222-4333-8444-555555555555", title: "t", description: "", questions: [{ id: "a", label: "L", type: "text" }] };
+    assert.equal(S.parseSurvey({ ...base, settings: { reward: { enabled: false } } }).settings.reward.enabled, false);
+    assert.equal(S.parseSurvey({ ...base, settings: { reward: { title: 42 } } }).settings.reward.title, undefined);
   });
 });
 
@@ -223,5 +227,44 @@ describe("agregados y CSV", () => {
     assert.ok(header.includes("q02 · Otro (texto)"));
     assert.equal(C.csvCell("-1+1"), "\"'-1+1\"");
     assert.equal(C.csvCell("@SUM"), "\"'@SUM\"");
+  });
+});
+
+describe("folio del regalo", () => {
+  const bytes = n => Uint8Array.from({ length: n }, () => Math.floor(Math.random() * 256));
+  it("formato IF-ENC-XXXXX con alfabeto sin ambigüedades", () => {
+    for (let i = 0; i < 500; i++) {
+      const code = R.generateRewardCode(bytes);
+      assert.match(code, /^IF-ENC-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{5}$/);
+      assert.ok(R.isRewardCode(code));
+      assert.ok(!/[01OIL]/.test(code.slice(7)));
+    }
+  });
+  it("es determinista dado el azar y descarta bytes sesgados", () => {
+    // 248+ cae fuera del rango sin sesgo (256 - 256 % 31 = 248) y se descarta.
+    let calls = 0;
+    const fixed = n => (calls++ === 0 ? Uint8Array.from({ length: n }, (_, i) => (i < 3 ? 250 : i)) : new Uint8Array(n));
+    assert.equal(R.generateRewardCode(fixed), "IF-ENC-56789");
+  });
+  it("rara vez se repite en una muestra grande", () => {
+    const seen = new Set(Array.from({ length: 5000 }, () => R.generateRewardCode(bytes)));
+    assert.ok(seen.size > 4990);
+  });
+  it("valida y normaliza lo que se escribe al buscar", () => {
+    assert.equal(R.isRewardCode("IF-ENC-7K4P2"), true);
+    assert.equal(R.isRewardCode("IF-ENC-7K4P0"), false);
+    assert.equal(R.isRewardCode("if-enc-7k4p2"), false);
+    assert.equal(R.normalizeRewardCode(" if enc 7k4p2 "), "IF-ENC-7K4P2");
+    assert.equal(R.normalizeRewardCode("7k4p2"), "IF-ENC-7K4P2");
+  });
+  it("mensaje de WhatsApp con el folio", () => {
+    assert.equal(R.rewardWhatsappMessage("IF-ENC-7K4P2"), "Hola, completé la encuesta de Inner Flow y quiero reclamar mi meditación gratis. Mi folio es: IF-ENC-7K4P2");
+  });
+  it("CSV incluye folio y estado solo cuando la base los tiene", () => {
+    const row = { id: "r1", survey_id: "s", submitted_at: "2026-12-01T10:00:00Z", answers: {}, reward_code: "IF-ENC-7K4P2", reward_status: "claimed", reward_claimed_at: "2026-12-02T10:00:00Z", reward_claimed_channel: "whatsapp" };
+    const withRewards = C.responsesToCsv(survey.questions, [row], true).slice(1).split("\r\n");
+    assert.ok(withRewards[0].startsWith('"respuesta_id","fecha_envio_utc","folio_regalo","estado_regalo"'));
+    assert.ok(withRewards[1].includes('"IF-ENC-7K4P2","Usado","2026-12-02T10:00:00Z","whatsapp"'));
+    assert.ok(!C.responsesToCsv(survey.questions, [row]).includes("folio_regalo"));
   });
 });

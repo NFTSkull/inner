@@ -1,6 +1,16 @@
 import { answerToText, otherText, selectedOptions, type AnswerValue, type Question } from "./schema";
 
-export type ResponseRow = { id: string; survey_id: string; answers: Record<string, AnswerValue>; submitted_at: string };
+export type ResponseRow = {
+  id: string;
+  survey_id: string;
+  answers: Record<string, AnswerValue>;
+  submitted_at: string;
+  /** Regalo: ausente si la base aún no tiene la migración del folio. */
+  reward_code?: string | null;
+  reward_status?: "available" | "claimed";
+  reward_claimed_at?: string | null;
+  reward_claimed_channel?: string | null;
+};
 export type TextEntry = { text: string; at: string; responseId: string };
 export type OptionCount = { option: string; count: number; pct: number };
 
