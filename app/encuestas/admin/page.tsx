@@ -5,6 +5,7 @@ import { questionStats, type OptionCount, type QuestionStats, type TextEntry } f
 import { answerToText, otherText, selectedOptions, validToken } from "@/lib/surveys/schema";
 import { pad2 } from "@/lib/surveys/progress";
 import { CopyLink } from "@/components/surveys/CopyLink";
+import { REWARD_CHANNELS, REWARD_CHANNEL_LABEL, REWARD_STATUS_LABEL, normalizeRewardCode, type RewardChannel, type RewardStatus } from "@/lib/surveys/reward";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
@@ -27,7 +28,7 @@ const date = (value: string) =>
   new Intl.DateTimeFormat("es-MX", { timeZone: "America/Monterrey", dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 const TYPE_LABEL = { choice: "Selección única", multi: "Selección múltiple", rating: "Escala 1–5", text: "Respuesta abierta", textarea: "Respuesta abierta" } as const;
 
-type Query = { error?: string; survey?: string; page?: string; view?: string; r?: string };
+type Query = { error?: string; survey?: string; page?: string; view?: string; r?: string; folio?: string; regalo?: string };
 
 export default async function AdminPage({ searchParams }: { searchParams: Promise<Query> }) {
   const query = await searchParams;
@@ -35,6 +36,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const view: View = VIEWS.some(v => v.id === query.view) ? (query.view as View) : "resumen";
   const page = Math.min(10000, Math.max(0, Math.floor(Number(query.page) || 0)));
   const focus = typeof query.r === "string" && validToken(query.r) ? query.r : undefined;
+  const folio = typeof query.folio === "string" && query.folio.trim() ? normalizeRewardCode(query.folio.slice(0, 40)) : undefined;
+  const notice = query.regalo === "ok" ? "ok" : query.regalo === "error" ? "error" : undefined;
 
   let data: Awaited<ReturnType<typeof adminData>> | undefined;
   let unavailable = false;
@@ -69,7 +72,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         ) : !data.selected ? (
           <p className="rounded-[24px_20px_26px_22px] bg-papel p-8 shadow-papel">No hay encuestas configuradas.</p>
         ) : (
-          <Dashboard surveys={data.surveys} survey={data.selected} responses={data.responses} view={view} page={page} focus={focus} />
+          <Dashboard surveys={data.surveys} survey={data.selected} responses={data.responses} rewards={data.rewards} view={view} page={page} focus={focus} folio={folio} notice={notice} />
         )}
       </div>
     </main>
@@ -114,6 +117,9 @@ function Dashboard({
   view,
   page,
   focus,
+  rewards,
+  folio,
+  notice,
 }: {
   surveys: AdminSurvey[];
   survey: AdminSurvey;
@@ -121,6 +127,9 @@ function Dashboard({
   view: View;
   page: number;
   focus?: string;
+  rewards: boolean;
+  folio?: string;
+  notice?: "ok" | "error";
 }) {
   const stats = survey.questions.map(q => questionStats(q, responses));
   return (
@@ -167,15 +176,15 @@ function Dashboard({
       </nav>
 
       <div className="mt-8">
-        {view === "resumen" && <Summary survey={survey} responses={responses} stats={stats} />}
+        {view === "resumen" && <Summary survey={survey} responses={responses} stats={stats} rewards={rewards} />}
         {view === "preguntas" && <Results stats={stats} survey={survey} />}
-        {view === "respuestas" && <Individual survey={survey} responses={responses} page={page} focus={focus} />}
+        {view === "respuestas" && <Individual survey={survey} responses={responses} page={page} focus={focus} rewards={rewards} folio={folio} notice={notice} />}
       </div>
     </>
   );
 }
 
-function Summary({ survey, responses, stats }: { survey: AdminSurvey; responses: ResponseRow[]; stats: QuestionStats[] }) {
+function Summary({ survey, responses, stats, rewards }: { survey: AdminSurvey; responses: ResponseRow[]; stats: QuestionStats[]; rewards: boolean }) {
   const rating = stats.find((s): s is Extract<QuestionStats, { kind: "rating" }> => s.kind === "rating");
   const link = `${SITE}/encuestas/${survey.id}`;
   return (
@@ -183,7 +192,11 @@ function Summary({ survey, responses, stats }: { survey: AdminSurvey; responses:
       <dl className="grid gap-px overflow-hidden rounded-[24px_20px_26px_22px] bg-tierra/10 shadow-papel sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Respuestas recibidas" value={String(responses.length)} />
         <Stat label="Última respuesta" value={responses[0] ? date(responses[0].submitted_at) : "—"} small />
-        <Stat label="Preguntas" value={String(survey.questions.length)} />
+        {rewards ? (
+          <Stat label="Regalos usados" value={String(responses.filter(r => r.reward_status === "claimed").length)} suffix={`/ ${responses.filter(r => r.reward_code).length} tickets`} />
+        ) : (
+          <Stat label="Preguntas" value={String(survey.questions.length)} />
+        )}
         <Stat label={rating ? "Satisfacción promedio" : "Estado"} value={rating ? (rating.average?.toFixed(2) ?? "—") : survey.active ? "Abierta" : "Cerrada"} suffix={rating?.average != null ? "/ 5" : undefined} />
       </dl>
 
@@ -330,28 +343,80 @@ function Results({ stats, survey }: { stats: QuestionStats[]; survey: AdminSurve
   );
 }
 
-function Individual({ survey, responses, page, focus }: { survey: AdminSurvey; responses: ResponseRow[]; page: number; focus?: string }) {
+function Individual({
+  survey,
+  responses: all,
+  page,
+  focus: focusId,
+  rewards,
+  folio,
+  notice,
+}: {
+  survey: AdminSurvey;
+  responses: ResponseRow[];
+  page: number;
+  focus?: string;
+  rewards: boolean;
+  folio?: string;
+  notice?: "ok" | "error";
+}) {
+  // Búsqueda por folio: valida un ticket recibido por WhatsApp.
+  const responses = folio ? all.filter(r => r.reward_code === folio) : all;
+  const focus = folio && responses.length === 1 ? responses[0].id : focusId;
   // Si se llegó desde “Ver participante”, abrir la página que contiene esa respuesta.
   const focusIndex = focus ? responses.findIndex(r => r.id === focus) : -1;
   const current = focusIndex >= 0 ? Math.floor(focusIndex / PER_PAGE) : page;
   const slice = responses.slice(current * PER_PAGE, (current + 1) * PER_PAGE);
   const pages = Math.max(1, Math.ceil(responses.length / PER_PAGE));
-  if (!responses.length) return <p className="rounded-[24px_20px_26px_22px] bg-papel p-8 text-tinta-suave shadow-papel">Todavía no hay respuestas.</p>;
   return (
     <div>
+      {notice && (
+        <p role="status" className={`mb-4 rounded-[14px] px-4 py-3 text-[0.95rem] ${notice === "ok" ? "bg-lima/40 text-bosque" : "bg-papel text-tierra shadow-papel"}`}>
+          {notice === "ok" ? "Listo: el estado del regalo se actualizó." : "No pudimos actualizar el regalo. Revisa tu sesión e inténtalo de nuevo."}
+        </p>
+      )}
+      {rewards && (
+        <form action="/encuestas/admin" method="get" role="search" className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-center">
+          <input type="hidden" name="survey" value={survey.id} />
+          <input type="hidden" name="view" value="respuestas" />
+          <label htmlFor="folio" className="sr-only">Buscar por folio</label>
+          <input
+            id="folio"
+            name="folio"
+            defaultValue={folio}
+            placeholder="Validar folio · IF-ENC-XXXXX"
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={40}
+            className="min-h-11 flex-1 rounded-full border border-tierra/20 bg-papel px-5 font-normal uppercase tracking-[0.06em] text-tinta placeholder:normal-case placeholder:tracking-normal placeholder:text-tinta-suave/70 focus:border-bosque"
+          />
+          <button className="pildora min-h-11 px-6 text-[0.95rem]">Buscar</button>
+          {folio && <a href={href(survey.id, { view: "respuestas" })} className="px-2 text-sm text-tinta-suave underline underline-offset-4">Ver todas</a>}
+        </form>
+      )}
+      {!responses.length ? (
+        <p className="rounded-[24px_20px_26px_22px] bg-papel p-8 text-tinta-suave shadow-papel">
+          {folio ? `No encontramos el folio ${folio} en esta encuesta.` : "Todavía no hay respuestas."}
+        </p>
+      ) : (
+      <>
       <p className="mb-4 text-sm text-tinta-suave numero-tabular">
-        {responses.length} respuestas · página {current + 1} de {pages}
+        {responses.length} {responses.length === 1 ? "respuesta" : "respuestas"} · página {current + 1} de {pages}
       </p>
       <ul className="space-y-3">
-        {slice.map((r, i) => {
-          const n = responses.length - (current * PER_PAGE + i);
+        {slice.map(r => {
+          const n = all.length - all.indexOf(r);
           return (
             <li key={r.id} id={`r-${r.id}`} className="scroll-mt-6">
               <details open={r.id === focus} className="group rounded-[20px_18px_22px_18px] border border-tierra/10 bg-papel p-5 shadow-papel sm:p-6">
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-4">
-                  <span className="font-normal">Participante {pad2(n)}</span>
+                  <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="font-normal">Participante {pad2(n)}</span>
+                    {rewards && r.reward_code && <RewardPill status={r.reward_status ?? "available"} code={r.reward_code} />}
+                  </span>
                   <span className="text-sm text-tinta-suave">{date(r.submitted_at)} <span aria-hidden className="ml-2 inline-block transition-transform group-open:rotate-90">›</span></span>
                 </summary>
+                {rewards && <RewardPanel row={r} surveyId={survey.id} />}
                 <dl className="mt-5 grid gap-5 border-t border-tierra/10 pt-5">
                   {survey.questions.map((q, qi) => {
                     const v = r.answers?.[q.id];
@@ -389,6 +454,71 @@ function Individual({ survey, responses, page, focus }: { survey: AdminSurvey; r
           {current + 1 < pages && <a className="underline underline-offset-4" href={href(survey.id, { view: "respuestas", page: current + 1 })}>Siguientes →</a>}
         </nav>
       )}
+      </>
+      )}
     </div>
+  );
+}
+
+function RewardPill({ status, code }: { status: RewardStatus; code: string }) {
+  return (
+    <span className="inline-flex items-center gap-2 text-sm">
+      <span className="numero-tabular tracking-[0.06em] text-bosque" translate="no">{code}</span>
+      <span className={`rounded-full px-2.5 py-0.5 text-xs uppercase tracking-[0.12em] ${status === "claimed" ? "bg-arena/70 text-tinta-suave" : "bg-lima/50 text-bosque"}`}>
+        {REWARD_STATUS_LABEL[status]}
+      </span>
+    </span>
+  );
+}
+
+function RewardPanel({ row, surveyId }: { row: ResponseRow; surveyId: string }) {
+  if (!row.reward_code) {
+    return <p className="mt-5 border-t border-tierra/10 pt-4 text-sm text-tinta-suave">Respuesta enviada antes de los tickets: sin folio de regalo.</p>;
+  }
+  const claimed = row.reward_status === "claimed";
+  const channel = row.reward_claimed_channel as RewardChannel | null | undefined;
+  return (
+    <section aria-label="Regalo" className="mt-5 flex flex-col gap-4 rounded-[14px_12px_16px_12px] bg-crema/45 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm sm:flex sm:gap-8">
+        <div>
+          <dt className="text-tinta-suave">Folio</dt>
+          <dd className="numero-tabular text-base tracking-[0.06em] text-bosque" translate="no">{row.reward_code}</dd>
+        </div>
+        <div>
+          <dt className="text-tinta-suave">Estado</dt>
+          <dd className="text-base">{REWARD_STATUS_LABEL[claimed ? "claimed" : "available"]}</dd>
+        </div>
+        {claimed && row.reward_claimed_at && (
+          <div className="col-span-2">
+            <dt className="text-tinta-suave">Usado</dt>
+            <dd className="text-base">
+              {date(row.reward_claimed_at)}
+              {channel && REWARD_CHANNEL_LABEL[channel] ? ` · ${REWARD_CHANNEL_LABEL[channel]}` : ""}
+            </dd>
+          </div>
+        )}
+      </dl>
+      <form action="/encuestas/admin/regalo" method="post" className="flex flex-wrap items-center gap-2">
+        <input type="hidden" name="survey" value={surveyId} />
+        <input type="hidden" name="response" value={row.id} />
+        {claimed ? (
+          <>
+            <input type="hidden" name="status" value="available" />
+            <button className="min-h-10 rounded-full px-3 text-sm text-tinta-suave underline underline-offset-4 hover:text-tierra">Deshacer: marcar disponible</button>
+          </>
+        ) : (
+          <>
+            <input type="hidden" name="status" value="claimed" />
+            <label htmlFor={`canal-${row.id}`} className="sr-only">Canal de uso</label>
+            <select id={`canal-${row.id}`} name="channel" defaultValue="whatsapp" className="min-h-10 rounded-full border border-tierra/20 bg-papel px-3 text-sm text-tinta">
+              {REWARD_CHANNELS.map(c => (
+                <option key={c} value={c}>{REWARD_CHANNEL_LABEL[c]}</option>
+              ))}
+            </select>
+            <button className="pildora min-h-10 px-5 text-sm">Marcar como usado</button>
+          </>
+        )}
+      </form>
+    </section>
   );
 }

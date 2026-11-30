@@ -16,7 +16,7 @@ export async function GET(request: Request) {
     const data = await exportData(surveyId);
     if (!data) return deny(401);
     if (!data.selected) return deny(404);
-    const csv = responsesToCsv(data.selected.questions, data.responses);
+    const csv = responsesToCsv(data.selected.questions, data.responses, data.rewards);
     const date = new Date().toISOString().slice(0, 10);
     return new Response(csv, {
       headers: {

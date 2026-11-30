@@ -62,6 +62,34 @@ y `gift {enabled, title, body, href (https), cta}`.
 7. **Abrir**: `update public.innerflow_surveys set active = true where id = '<uuid>';` y copiar el enlace
    desde el panel. Para cerrar: `active = false`.
 
+## Regalo con folio (ticket)
+
+Al terminar, la persona ve confeti breve (2–3 s; nunca con `prefers-reduced-motion`), un ticket
+“Meditación gratis” con folio único y tres acciones: **Guardar imagen** (hoja nativa de compartir →
+Fotos; si no existe, descarga), **Descargar ticket** (PNG 1080×1350) y **Enviar a WhatsApp**
+(número oficial `WHATSAPP_RESERVA`, mensaje con el folio).
+
+- **Folio** `IF-ENC-XXXXX` (`lib/surveys/reward.ts`): alfabeto sin ambigüedades (sin 0/O, 1/I/L),
+  ≈28.6 M combinaciones. Lo genera el navegador junto con el `responseId` y viaja en el borrador, así
+  un reintento conserva el mismo folio. La base valida formato y unicidad; si choca con otro, la API
+  responde 409 y el cliente genera otro sin molestar a la persona.
+- **Columnas** en `innerflow_survey_responses`: `reward_code`, `reward_status` (`available` | `claimed`),
+  `reward_issued_at`, `reward_claimed_at`, `reward_claimed_channel` (`whatsapp` | `presencial` | `otro`).
+  Las respuestas previas a la migración quedan sin folio.
+- **Seguridad**: un trigger fuerza `available` al insertar y vuelve inmutables folio y emisión. Solo
+  administradores pueden actualizar `reward_status`/`reward_claimed_channel` (política RLS + grant por
+  columna). Sin `SECURITY DEFINER` ni `service_role`.
+- **Panel**: folio y estado en cada participante, búsqueda/validación por folio (acepta “if enc 7k4p2”),
+  “Marcar como usado” con canal y “Deshacer”. El resumen muestra regalos usados / tickets; el CSV añade
+  folio, estado, fecha y canal.
+- **Copy**: `settings.reward` (`headline`, `body`, `note`, `title`, `legend`, `fine`; `enabled: false` lo
+  apaga). Sin `settings.reward`, se usan los textos de `REWARD_COPY`.
+- **Orden de despliegue seguro**: el código funciona antes de la migración (guarda sin folio y muestra el
+  agradecimiento clásico; el panel oculta los datos del regalo). Para activar el ticket:
+  1. aplicar `supabase/migrations/20261201120000_innerflow_survey_reward.sql`;
+  2. aplicar `supabase/seed/tu-experiencia-importa.v1.sql` (en una encuesta con respuestas solo sincroniza
+     `settings`; no toca preguntas, respuestas ni el estado abierta/cerrada).
+
 ## QA local reproducible
 
 Se probó con un Postgres 17 aislado que imita roles (`anon`, `authenticated`), RLS y cabeceras de
