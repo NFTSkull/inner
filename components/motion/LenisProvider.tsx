@@ -2,6 +2,7 @@
 
 import Lenis from "lenis";
 import { createContext, useContext, useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 
 const LenisContext = createContext<Lenis | null>(null);
 
@@ -25,8 +26,12 @@ function destinoDeAncla(ancla: HTMLAnchorElement): Element | null {
  */
 export function LenisProvider({ children }: { children: React.ReactNode }) {
   const [lenis, setLenis] = useState<Lenis | null>(null);
+  /* Encuestas privadas: scroll nativo, para que foco y teclado virtual
+     se comporten como el navegador espera. */
+  const privada = usePathname()?.startsWith("/encuestas") ?? false;
 
   useEffect(() => {
+    if (privada) return;
     const reduceMotion = window.matchMedia(
       "(prefers-reduced-motion: reduce)"
     ).matches;
@@ -79,7 +84,7 @@ export function LenisProvider({ children }: { children: React.ReactNode }) {
       instancia.destroy();
       setLenis(null);
     };
-  }, []);
+  }, [privada]);
 
   return (
     <LenisContext.Provider value={lenis}>{children}</LenisContext.Provider>
