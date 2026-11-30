@@ -6,9 +6,10 @@ import { DURACION, EASE_RESPIRO } from "@/lib/breath";
 import { IsotipoTrazo } from "@/components/ui/IsotipoTrazo";
 import { AnswerField } from "@/components/surveys/AnswerInputs";
 import { SurveyProgress } from "@/components/surveys/SurveyProgress";
-import { SurveyThanks } from "@/components/surveys/SurveyThanks";
+import { SurveyThanks, type IssuedReward } from "@/components/surveys/SurveyThanks";
 import { SurveyWelcome } from "@/components/surveys/SurveyWelcome";
 import { canAutoAdvance, computeProgress, pad2 } from "@/lib/surveys/progress";
+import { generateRewardCode, isRewardCode } from "@/lib/surveys/reward";
 import { isAnswered, questionError, type AnswerValue, type Answers, type Question, type Survey } from "@/lib/surveys/schema";
 
 type Stage = "welcome" | "question" | "sent";
@@ -18,8 +19,20 @@ type Stage = "welcome" | "question" | "sent";
  * desde WhatsApp, pero muere con la pestaña. Nunca en localStorage:
  * las respuestas hablan de bienestar emocional.
  */
-type Draft = { v: 1; qids: string; answers: Answers; index: number; furthest: number; responseId: string };
+type Draft = { v: 1; qids: string; answers: Answers; index: number; furthest: number; responseId: string; rewardCode?: string };
 const draftKey = (id: string) => "innerflow-encuesta:" + id;
+/** El ticket emitido (solo folio y fecha, sin respuestas) sobrevive a una recarga en la misma pestaña. */
+const ticketKey = (id: string) => "innerflow-ticket:" + id;
+const newRewardCode = () => generateRewardCode(n => crypto.getRandomValues(new Uint8Array(n)));
+
+function readTicket(surveyId: string): IssuedReward | null {
+  try {
+    const t = JSON.parse(sessionStorage.getItem(ticketKey(surveyId)) ?? "null");
+    return t && isRewardCode(t.code) && typeof t.issuedAt === "string" ? { code: t.code, issuedAt: t.issuedAt } : null;
+  } catch {
+    return null;
+  }
+}
 
 function readDraft(survey: Survey): Draft | null {
   try {
@@ -40,6 +53,11 @@ function readDraft(survey: Survey): Draft | null {
 const writeDraft = (id: string, d: Draft) => {
   try {
     sessionStorage.setItem(draftKey(id), JSON.stringify(d));
+  } catch {}
+};
+const writeTicket = (id: string, t: IssuedReward) => {
+  try {
+    sessionStorage.setItem(ticketKey(id), JSON.stringify(t));
   } catch {}
 };
 const clearDraft = (id: string) => {
@@ -92,18 +110,29 @@ export function SurveyForm({ survey }: { survey: Survey }) {
   const [sending, setSending] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [reward, setReward] = useState<IssuedReward | null>(null);
 
   const responseId = useRef<string | null>(null);
+  const rewardCode = useRef<string | null>(null);
   const sendingRef = useRef(false);
   const focusOnMount = useRef(false);
   // Evita que un segundo clic sobre una pregunta saliente salte otro paso.
   const activeIndex = useRef(0);
 
-  useEffect(() => setDraft(readDraft(survey)), [survey]);
+  useEffect(() => {
+    // Ya respondió en esta pestaña: volver directo a su ticket.
+    const ticket = readTicket(survey.id);
+    if (ticket) {
+      setReward(ticket);
+      setStage("sent");
+      return;
+    }
+    setDraft(readDraft(survey));
+  }, [survey]);
 
   useEffect(() => {
     if (stage !== "question" || !responseId.current) return;
-    writeDraft(survey.id, { v: 1, qids: questions.map(q => q.id).join(","), answers, index, furthest, responseId: responseId.current });
+    writeDraft(survey.id, { v: 1, qids: questions.map(q => q.id).join(","), answers, index, furthest, responseId: responseId.current, rewardCode: rewardCode.current ?? undefined });
   }, [stage, answers, index, furthest, survey.id, questions]);
 
   const progress = useMemo(() => computeProgress(questions, answers, index), [questions, answers, index]);
@@ -131,6 +160,7 @@ export function SurveyForm({ survey }: { survey: Survey }) {
       setIndex(draft.index);
       setFurthest(draft.furthest);
       responseId.current = draft.responseId;
+      rewardCode.current = isRewardCode(draft.rewardCode) ? draft.rewardCode : newRewardCode();
     } else {
       clearDraft(survey.id);
       setAnswers({});
@@ -138,6 +168,7 @@ export function SurveyForm({ survey }: { survey: Survey }) {
       setIndex(0);
       setFurthest(0);
       responseId.current = crypto.randomUUID();
+      rewardCode.current = newRewardCode();
     }
     setDraft(null);
     focusOnMount.current = true;
@@ -177,20 +208,31 @@ export function SurveyForm({ survey }: { survey: Survey }) {
     setSending(true);
     setSubmitError(null);
     responseId.current ??= crypto.randomUUID();
+    rewardCode.current ??= newRewardCode();
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 20_000);
     try {
-      const r = await fetch("/api/encuestas/" + survey.id, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: responseId.current, answers: buildPayload(questions, answers) }),
-        signal: controller.signal,
-      });
-      if (!r.ok) {
-        setSubmitError(SUBMIT_ERRORS[r.status] ?? NETWORK_ERROR);
+      let r: Response | null = null;
+      // Un folio repetido (≈1 en 28 millones) se resuelve con otro folio, sin molestar a la persona.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        r = await fetch("/api/encuestas/" + survey.id, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: responseId.current, rewardCode: rewardCode.current, answers: buildPayload(questions, answers) }),
+          signal: controller.signal,
+        });
+        if (r.status !== 409) break;
+        rewardCode.current = newRewardCode();
+      }
+      if (!r || !r.ok) {
+        setSubmitError((r && SUBMIT_ERRORS[r.status]) ?? NETWORK_ERROR);
         return;
       }
+      const data = await r.json().catch(() => null);
+      const issued: IssuedReward | null = data?.reward && isRewardCode(data.reward.code) ? { code: data.reward.code, issuedAt: String(data.reward.issuedAt) } : null;
       clearDraft(survey.id);
+      if (issued) writeTicket(survey.id, issued);
+      setReward(issued);
       setStage("sent");
       window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
     } catch {
@@ -244,7 +286,7 @@ export function SurveyForm({ survey }: { survey: Survey }) {
 
         {stage === "sent" && (
           <motion.div key="sent" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: DURACION.larga, ease: EASE_RESPIRO }} className="relative" role="status">
-            <SurveyThanks settings={survey.settings} />
+            <SurveyThanks settings={survey.settings} surveyTitle={survey.title} reward={reward} />
           </motion.div>
         )}
 
