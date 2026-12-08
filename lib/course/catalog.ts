@@ -13,8 +13,10 @@ export const DAYS = [
   {title:"Siempre puedo regresar a mí",intention:"Integración y continuidad",practice:"Regresar a mí, una y otra vez",duration:"12–15 min",color:"bosque"},
 ] as const;
 export const PHASES = [{name:"Observar",from:1,to:3},{name:"Comprender",from:4,to:7},{name:"Reconstruir",from:8,to:10}] as const;
-export type Member={user_id:string;email:string;status:"pending"|"active"|"revoked";completed_days:number;joined_at:string};
+export type Member={user_id:string;email:string;status:"pending"|"active"|"revoked";completed_days:number;welcome_completed:boolean;joined_at:string};
 export type JournalSection={label:string;lines:string[]};
 export type Lesson={day:number;title:string;media_path:string|null;content:{readingTitle?:string;reading:string[];script:string[];letter:string[];practice:string;duration:string;journal:JournalSection[];kit?:string[]}};
-export function canOpen(day:number,member:Member|null,admin=false){return Number.isInteger(day)&&day>=0&&day<=11&&(admin||!!(member?.status==="active"&&day<=member.completed_days+1));}
+export function canOpen(day:number,member:Member|null,admin=false){return Number.isInteger(day)&&day>=0&&day<=11&&(admin||!!(member?.status==="active"&&(day===0||(member.welcome_completed&&day<=member.completed_days+1))));}
 export function safeCoursePath(path:string|null){return path&&/^\/regresa-a-ti(?:\/dia\/(?:0|[1-9]|10|11)|\/admin)?$/.test(path)?path:"/regresa-a-ti";}
+
+export function nextCourseDay(member:Member|null){return !member?.welcome_completed?0:Math.min(11,member.completed_days+1);}
