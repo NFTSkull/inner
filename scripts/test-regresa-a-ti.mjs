@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {readFileSync} from "node:fs";
+import ts from "typescript";
+const source=readFileSync(new URL("../lib/course/catalog.ts",import.meta.url),"utf8");
+const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+const C=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+const member=(n,status="active")=>({user_id:"test",email:"test@example.invalid",completed_days:n,status,joined_at:"2026-12-08"});
+test("diez días, tres capítulos sin huecos",()=>{assert.equal(C.DAYS.length,10);assert.deepEqual(C.PHASES.flatMap(p=>Array.from({length:p.to-p.from+1},(_,i)=>p.from+i)),Array.from({length:10},(_,i)=>i+1));});
+test("solo días consecutivos, incluyendo bienvenida y cierre",()=>{for(let n=0;n<=10;n++){for(let d=0;d<=11;d++)assert.equal(C.canOpen(d,member(n)),d<=n+1);}assert.equal(C.canOpen(10,member(0)),false);assert.equal(C.canOpen(11,member(9)),false);});
+test("no hay acceso por registro pendiente, revocado ni anónimo",()=>{for(const m of [null,member(10,"pending"),member(10,"revoked")])assert.equal(C.canOpen(1,m),false);assert.equal(C.canOpen(10,null,true),true);assert.equal(C.canOpen(12,null,true),false);});
+test("redirect de sesión no permite salida del curso",()=>{for(const x of ["https://example.com","//example.com","/regresa-a-ti/../encuestas","/regresa-a-ti/dia/12","/regresa-a-ti?next=evil"])assert.equal(C.safeCoursePath(x),"/regresa-a-ti");assert.equal(C.safeCoursePath("/regresa-a-ti/dia/10"),"/regresa-a-ti/dia/10");});
