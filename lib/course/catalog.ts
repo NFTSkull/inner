@@ -20,3 +20,9 @@ export function canOpen(day:number,member:Member|null,admin=false){return Number
 export function safeCoursePath(path:string|null){return path&&/^\/regresa-a-ti(?:\/dia\/(?:0|[1-9]|10|11)|\/admin)?$/.test(path)?path:"/regresa-a-ti";}
 
 export function nextCourseDay(member:Member|null){return !member?.welcome_completed?0:Math.min(11,member.completed_days+1);}
+
+/** Presentation only: checkpoint does not grant access or count as completion. */
+export function lessonStepCount(day:number){return day===0?3:day===11?1:4;}
+export function safeLessonStep(day:number,value:unknown){return typeof value==="number"&&Number.isInteger(value)&&value>=0&&value<lessonStepCount(day)?value:0;}
+export function phaseForDay(day:number){return PHASES.find(p=>day>=p.from&&day<=p.to);}
+export function readingMinutes(lines:string[]){return Math.max(1,Math.ceil(lines.join(" ").trim().split(/\s+/).filter(Boolean).length/180));}

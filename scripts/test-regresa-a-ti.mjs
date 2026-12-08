@@ -31,3 +31,5 @@ test("curso: no admite formularios externos ni orígenes ambiguos sin metadatos"
 });
 
 test("la bienvenida es el primer paso y bloquea los diez días",()=>{const m={...member(0),welcome_completed:false};assert.equal(C.nextCourseDay(m),0);assert.equal(C.canOpen(0,m),true);for(let d=1;d<=11;d++)assert.equal(C.canOpen(d,m),false);assert.equal(C.nextCourseDay(member(0)),1);assert.equal(C.nextCourseDay(member(5)),6);assert.equal(C.nextCourseDay(member(10)),11);});
+
+test("posición local válida no concede progreso ni desbloquea días",()=>{assert.equal(C.safeLessonStep(0,3),0);assert.equal(C.safeLessonStep(1,3),3);assert.equal(C.safeLessonStep(11,1),0);assert.equal(C.safeLessonStep(1,"3"),0);assert.equal(C.phaseForDay(7).name,"Comprender");assert.equal(C.phaseForDay(8).name,"Reconstruir");assert.equal(C.readingMinutes(["uno dos"]),1);});
