@@ -16,7 +16,7 @@ const LLAVE = "innerflow-preloader";
 export function Preloader() {
   const [estado, setEstado] = useState<Estado>("pendiente");
   /* Las encuestas privadas tienen su propia entrada: sin preloader. */
-  const privada = usePathname()?.startsWith("/encuestas") ?? false;
+  const privada = /^\\/(?:encuestas|regresa-a-ti)(?:\\/|$)/.test(usePathname() ?? "");
 
   useEffect(() => {
     if (privada) {

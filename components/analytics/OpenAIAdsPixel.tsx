@@ -15,5 +15,5 @@ export function OpenAIAdsPixel() {
     String(debug) +
     "});";
 
-  return <script id="openai-ads-pixel" dangerouslySetInnerHTML={{ __html: 'if (!location.pathname.startsWith("/encuestas/") && location.pathname !== "/encuestas") {' + init + '}' }} />;
+  return <script id="openai-ads-pixel" dangerouslySetInnerHTML={{ __html: 'if (!location.pathname.startsWith("/encuestas/") && location.pathname !== "/encuestas" && !/^\\/regresa-a-ti(?:\\/|$)/.test(location.pathname)) {' + init + '}' }} />;
 }
