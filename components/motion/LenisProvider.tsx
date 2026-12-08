@@ -28,7 +28,8 @@ export function LenisProvider({ children }: { children: React.ReactNode }) {
   const [lenis, setLenis] = useState<Lenis | null>(null);
   /* Encuestas privadas: scroll nativo, para que foco y teclado virtual
      se comporten como el navegador espera. */
-  const privada = /^\\/(?:encuestas|regresa-a-ti)(?:\\/|$)/.test(usePathname() ?? "");
+  const pathname = usePathname() ?? "";
+  const privada = ["/encuestas", "/regresa-a-ti"].some(p => pathname === p || pathname.startsWith(p + "/"));
 
   useEffect(() => {
     if (privada) return;
