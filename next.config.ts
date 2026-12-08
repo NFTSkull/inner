@@ -8,7 +8,7 @@ const nextConfig: NextConfig = {
   async headers() {
     return ["/encuestas/:path*", "/api/encuestas/:path*", "/regresa-a-ti/:path*"].map(source=>({source,headers:[
       {key:"X-Robots-Tag",value:"noindex, nofollow, noarchive"},
-      {key:"Referrer-Policy",value:"no-referrer"},
+      {key:"Referrer-Policy",value:source.startsWith("/regresa-a-ti")?"same-origin":"no-referrer"},
       {key:"Cache-Control",value:"private, no-store"},
     ]}));
   },

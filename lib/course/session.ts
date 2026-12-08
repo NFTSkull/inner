@@ -1,5 +1,6 @@
 import "server-only";
 import {NextResponse} from "next/server";
+import {isCourseSameOrigin} from "./origin";
 import {ACCESS,REFRESH,ROOT,type CourseSession} from "./server";
 const options={httpOnly:true,secure:process.env.NODE_ENV==="production",sameSite:"strict" as const,path:ROOT};
 export function sessionRedirect(request:Request,path:string,session?:CourseSession|null){
@@ -14,4 +15,4 @@ export function sessionRedirect(request:Request,path:string,session?:CourseSessi
  }
  return res;
 }
-export function sameSite(request:Request){const origin=request.headers.get("origin");return request.headers.get("sec-fetch-site")!=="cross-site"&&(!origin||origin===new URL(request.url).origin);}
+export const sameSite=isCourseSameOrigin;
