@@ -12,5 +12,5 @@ export default async function DayPage({params}:{params:Promise<{day:string}>}){
  const lesson=await getLesson(day,ctx.token);
  if(!lesson)notFound();
  const media=await getMedia(lesson,ctx.token);
- return <LessonExperience lesson={lesson} media={media} completed={ctx.member?.completed_days??0} preview={ctx.admin&&!ctx.member} />;
+ return <LessonExperience lesson={lesson} media={media} completed={ctx.member?.completed_days??0} preview={ctx.admin&&!ctx.member} storageScope={ctx.user.id} />;
 }

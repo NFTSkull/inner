@@ -18,7 +18,7 @@ export async function requestCourse(path:string,token?:string,init:RequestInit={
 }
 export type CourseSession={access_token:string;refresh_token:string;expires_in?:number};
 export async function login(email:string,password:string,signup=false){
- const r=await requestCourse(signup?"/auth/v1/signup":"/auth/v1/token?grant_type=password",undefined,{method:"POST",body:JSON.stringify({email,password})});
+ const r=await requestCourse(signup?"/auth/v1/signup?redirect_to="+encodeURIComponent("https://www.innerflow.com.mx/regresa-a-ti"):"/auth/v1/token?grant_type=password",undefined,{method:"POST",body:JSON.stringify({email,password})});
  if(!r.ok) return null;
  return await r.json() as Partial<CourseSession>;
 }
